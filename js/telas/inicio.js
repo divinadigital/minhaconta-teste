@@ -32,9 +32,11 @@ export function Inicio() {
 
     <div class="topo">
       <section class="resumo" aria-label="Resumo">
-        <h1>${s.faltando > 0 ? 'Faltou no que já te pagaram' : s.atrasado > 0 ? 'Passou do prazo e não foi conferido' : 'Você tem a receber'}</h1>
-        <p class="numero">${real(s.faltando || s.atrasado || s.aReceber)}</p>
-        <p class="resumo-periodo">${periodo[0].toUpperCase() + periodo.slice(1)}, ${contar(s.qtd, 'atendimento', 'atendimentos')} somando ${real(s.previsto)}</p>
+        <div class="resumo-painel">
+          <h1>${s.faltando > 0 ? 'Faltou no que já te pagaram' : s.atrasado > 0 ? 'Passou do prazo e não foi conferido' : 'Você tem a receber'}</h1>
+          <p class="numero">${real(s.faltando || s.atrasado || s.aReceber)}</p>
+          <p class="resumo-periodo">${periodo[0].toUpperCase() + periodo.slice(1)}, ${contar(s.qtd, 'atendimento', 'atendimentos')} somando ${real(s.previsto)}</p>
+        </div>
         ${s.previsto > 0 && html`<${Regua} partes=${s} alta rotulo="Divisão do valor" aoEscolher=${abrir} />`}
         <ul class="partes">${ORDEM_PARTES.filter((p) => s[p] > 0).map((p) => html`<li key=${p}><button type="button" onClick=${() => abrir(p)}>
           <i class=${`quadro p-${p}`} /><span><strong>${PARTES[p].nome}</strong><small>${PARTES[p].ajuda}</small></span><b>${real(s[p])}</b><${Icone} nome="caret-right" tam=${14} /></button></li>`)}</ul>

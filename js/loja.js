@@ -173,6 +173,7 @@ export async function sair() {
   await api('DELETE', 'sessao');
   salvarFila([]);
   location.hash = '#/'; // quem entrar depois começa pelo Início
+  definir({ aviso: null }); // um "Desfazer" de antes não vale mais
   esquecer();
 }
 export async function iniciar() {

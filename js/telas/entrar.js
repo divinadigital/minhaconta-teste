@@ -97,4 +97,4 @@ function Exemplo() {
 }
 
 export const Marca = () => html`<svg class="marca-sinal" width="30" height="30" viewBox="0 0 30 30" aria-hidden="true">
-  <rect width="30" height="30" rx="7" fill="var(--caneta)" /><rect x="6" y="8" width="18" height="4" rx="2" fill="#fff" /><rect x="6" y="18" width="10" height="4" rx="2" fill="#fff" /><rect x="18" y="18" width="6" height="4" rx="2" fill="#ff7b8d" /></svg>`;
+  <rect width="30" height="30" rx="7" fill="#1650b8" /><rect x="6" y="8" width="18" height="4" rx="2" fill="#fff" /><rect x="6" y="18" width="10" height="4" rx="2" fill="#fff" /><rect x="18" y="18" width="6" height="4" rx="2" fill="var(--destaque)" /></svg>`;
