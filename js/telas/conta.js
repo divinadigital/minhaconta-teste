@@ -1,0 +1,52 @@
+import { useState } from '../../vendor/hooks.js';
+import { baixar, Botao, Cabeca, Campo, confirmar, ErroForm, html, Janela, Segmentos, usarFormulario } from '../ui.js';
+import { api, avisar, esquecer, gravar, sair, tentar, trocarTema, usarDados, usarLoja } from '../loja.js';
+import { TESTE } from '../servidor.js';
+
+export function Conta() {
+  const d = usarDados();
+  const { tema, fila } = usarLoja();
+  const form = usarFormulario({ nome: d.usuario.nome, especialidade: d.usuario.especialidade });
+  const [excluindo, setExcluindo] = useState(false);
+  const [trocando, setTrocando] = useState(false);
+
+  async function deixar() {
+    if (fila.length && !(await confirmar({ titulo: 'Há lançamentos não enviados', acao: 'Sair e perder', perigo: true, texto: 'Alguns atendimentos ainda estão só neste aparelho. Conecte à internet antes de sair para não perdê-los.' }))) return;
+    await tentar(sair);
+  }
+  const recomecar = async () => {
+    if (!(await confirmar({ titulo: 'Apagar tudo e recomeçar?', acao: 'Apagar tudo', perigo: true, texto: 'Os lançamentos e cadastros deste navegador são apagados. Não dá para recuperar.' }))) return;
+    await tentar(async () => { await api('DELETE', 'conta'); location.hash = '#/'; esquecer(); });
+  };
+  const copiaCompleta = () => tentar(async () => baixar(`minhaconta-${d.hoje}.json`, JSON.stringify(await api('GET', 'dados'), null, 2), 'application/json'));
+
+  return html`<div class="estreita"><${Cabeca} titulo="Minha conta" texto=${TESTE ? 'Versão de teste. Seus dados ficam só neste navegador.' : d.usuario.demo ? 'Conta de exemplo. Ela some sozinha em um dia.' : d.usuario.email} />
+    <section class="folha bloco"><form onSubmit=${form.enviar(async (f) => { await gravar('PUT', 'conta', { nome: f.nome, especialidade: f.especialidade }); avisar('Dados salvos.'); })}>
+      <${Campo} rotulo="Nome" ajuda="Assina as mensagens de cobrança."><input required maxlength="120" ...${form.campo('nome')} /><//>
+      <${Campo} rotulo="Especialidade"><input maxlength="120" ...${form.campo('especialidade')} /><//>
+      <${ErroForm}>${form.erro}<//><${Botao} tipo="submit" ocupado=${form.ocupado}>Salvar<//></form></section>
+    ${!TESTE && !d.usuario.demo && html`<section class="folha bloco"><h2>Senha</h2><p>Trocar a senha desconecta os outros aparelhos.</p><${Botao} estilo="secundario" onClick=${() => setTrocando(true)}>Trocar senha<//></section>`}
+    <section class="folha bloco"><h2>Aparência</h2><${Segmentos} rotulo="Tema" valor=${tema} aoMudar=${trocarTema} opcoes=${[['auto', 'Igual ao aparelho'], ['claro', 'Claro'], ['escuro', 'Escuro']]} /></section>
+    <section class="folha bloco"><h2>Seus dados</h2><p>Baixe tudo o que está guardado na sua conta, quando quiser.</p><${Botao} estilo="secundario" icone="download-simple" onClick=${copiaCompleta}>Baixar meus dados<//></section>
+    <div class="pe-form">${TESTE ? html`<${Botao} estilo="secundario" icone="trash" onClick=${recomecar}>Apagar tudo e recomeçar<//>`
+      : html`<${Botao} estilo="secundario" icone="sign-out" onClick=${deixar}>Sair<//><${Botao} estilo="fantasma" icone="trash" onClick=${() => setExcluindo(true)}>Excluir minha conta<//>`}</div>
+    ${trocando && html`<${TrocarSenha} aoFechar=${() => setTrocando(false)} />`}
+    ${excluindo && html`<${Excluir} demo=${d.usuario.demo} aoFechar=${() => setExcluindo(false)} />`}
+  </div>`;
+}
+
+function TrocarSenha({ aoFechar }) {
+  const form = usarFormulario({ atual: '', nova: '' });
+  return html`<${Janela} titulo="Trocar senha" aoFechar=${aoFechar}><form onSubmit=${form.enviar(async (f) => { await api('PUT', 'senha', f); avisar('Senha trocada.'); aoFechar(); })}>
+    <${Campo} rotulo="Senha atual"><input type="password" required autocomplete="current-password" ...${form.campo('atual')} /><//>
+    <${Campo} rotulo="Senha nova" ajuda="Pelo menos 8 caracteres."><input type="password" required minlength="8" autocomplete="new-password" ...${form.campo('nova')} /><//>
+    <${ErroForm}>${form.erro}<//><${Botao} tipo="submit" class="largo" ocupado=${form.ocupado}>Trocar senha<//></form><//>`;
+}
+
+function Excluir({ demo, aoFechar }) {
+  const form = usarFormulario({ senha: '' });
+  return html`<${Janela} titulo="Excluir minha conta" aoFechar=${aoFechar}><form onSubmit=${form.enviar(async (f) => { await api('DELETE', 'conta', f); location.hash = '#/'; esquecer(); avisar('Conta excluída.'); })}>
+    <p>Todos os lançamentos, repasses e cadastros são apagados na hora. Não dá para recuperar. Se quiser guardar, baixe seus dados antes.</p>
+    ${!demo && html`<${Campo} rotulo="Sua senha"><input type="password" required autocomplete="current-password" ...${form.campo('senha')} /><//>`}
+    <${ErroForm}>${form.erro}<//><${Botao} tipo="submit" estilo="perigo" class="largo" ocupado=${form.ocupado}>Excluir tudo<//></form><//>`;
+}

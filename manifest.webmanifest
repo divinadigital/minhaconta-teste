@@ -1,0 +1,20 @@
+{
+  "name": "MinhaConta, versão de teste",
+  "short_name": "MinhaConta teste",
+  "description": "Anote o que atendeu, confira o que pagaram e cobre o que faltou.",
+  "lang": "pt-BR",
+  "start_url": "./#/inicio",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#dfeaf5",
+  "theme_color": "#dfeaf5",
+  "icons": [
+    { "src": "icones/icone-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icones/icone-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icones/icone-mascara.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "Lançar atendimentos", "url": "./#/lancar" },
+    { "name": "Dinheiro faltando", "url": "./#/faltando" }
+  ]
+}
