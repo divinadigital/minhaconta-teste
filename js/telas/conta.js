@@ -1,21 +1,21 @@
 import { useState } from '../../vendor/hooks.js';
 import { baixar, Botao, Cabeca, Campo, confirmar, ErroForm, html, Janela, Segmentos, usarFormulario } from '../ui.js';
-import { api, avisar, esquecer, gravar, sair, tentar, trocarTema, usarDados, usarLoja } from '../loja.js';
+import { api, avisar, esquecer, gravar, sair, tentar, trocarLetra, trocarTema, usarDados, usarLoja } from '../loja.js';
 import { TESTE } from '../servidor.js';
 
 export function Conta() {
   const d = usarDados();
-  const { tema, fila } = usarLoja();
+  const { tema, letra, fila } = usarLoja();
   const form = usarFormulario({ nome: d.usuario.nome, especialidade: d.usuario.especialidade });
   const [excluindo, setExcluindo] = useState(false);
   const [trocando, setTrocando] = useState(false);
 
   async function deixar() {
-    if (fila.length && !(await confirmar({ titulo: 'Há lançamentos não enviados', acao: 'Sair e perder', perigo: true, texto: 'Alguns atendimentos ainda estão só neste aparelho. Conecte à internet antes de sair para não perdê-los.' }))) return;
+    if (fila.length && !(await confirmar({ titulo: 'Há anotações não enviadas', acao: 'Sair e perder', perigo: true, texto: 'Alguns atendimentos ainda estão só neste aparelho. Conecte à internet antes de sair para não perdê-los.' }))) return;
     await tentar(sair);
   }
   const recomecar = async () => {
-    if (!(await confirmar({ titulo: 'Apagar tudo e recomeçar?', acao: 'Apagar tudo', perigo: true, texto: 'Os lançamentos e cadastros deste navegador são apagados. Não dá para recuperar.' }))) return;
+    if (!(await confirmar({ titulo: 'Apagar tudo e recomeçar?', acao: 'Apagar tudo', perigo: true, texto: 'As anotações e os cadastros deste navegador são apagados. Não dá para recuperar.' }))) return;
     await tentar(async () => { await api('DELETE', 'conta'); location.hash = '#/'; esquecer(); });
   };
   const copiaCompleta = () => tentar(async () => baixar(`minhaconta-${d.hoje}.json`, JSON.stringify(await api('GET', 'dados'), null, 2), 'application/json'));
@@ -26,7 +26,8 @@ export function Conta() {
       <${Campo} rotulo="Especialidade"><input maxlength="120" ...${form.campo('especialidade')} /><//>
       <${ErroForm}>${form.erro}<//><${Botao} tipo="submit" ocupado=${form.ocupado}>Salvar<//></form></section>
     ${!TESTE && !d.usuario.demo && html`<section class="folha bloco"><h2>Senha</h2><p>Trocar a senha desconecta os outros aparelhos.</p><${Botao} estilo="secundario" onClick=${() => setTrocando(true)}>Trocar senha<//></section>`}
-    <section class="folha bloco"><h2>Aparência</h2><${Segmentos} rotulo="Tema" valor=${tema} aoMudar=${trocarTema} opcoes=${[['auto', 'Igual ao aparelho'], ['claro', 'Claro'], ['escuro', 'Escuro']]} /></section>
+    <section class="folha bloco"><h2>Tamanho da letra</h2><${Segmentos} rotulo="Tamanho da letra" valor=${letra} aoMudar=${trocarLetra} opcoes=${[['normal', 'Normal'], ['grande', 'Grande'], ['maior', 'Maior']]} /></section>
+    <section class="folha bloco"><h2>Claro ou escuro</h2><${Segmentos} rotulo="Tema" valor=${tema} aoMudar=${trocarTema} opcoes=${[['auto', 'Igual ao aparelho'], ['claro', 'Claro'], ['escuro', 'Escuro']]} /></section>
     <section class="folha bloco"><h2>Seus dados</h2><p>Baixe tudo o que está guardado na sua conta, quando quiser.</p><${Botao} estilo="secundario" icone="download-simple" onClick=${copiaCompleta}>Baixar meus dados<//></section>
     <div class="pe-form">${TESTE ? html`<${Botao} estilo="secundario" icone="trash" onClick=${recomecar}>Apagar tudo e recomeçar<//>`
       : html`<${Botao} estilo="secundario" icone="sign-out" onClick=${deixar}>Sair<//><${Botao} estilo="fantasma" icone="trash" onClick=${() => setExcluindo(true)}>Excluir minha conta<//>`}</div>
@@ -46,7 +47,7 @@ function TrocarSenha({ aoFechar }) {
 function Excluir({ demo, aoFechar }) {
   const form = usarFormulario({ senha: '' });
   return html`<${Janela} titulo="Excluir minha conta" aoFechar=${aoFechar}><form onSubmit=${form.enviar(async (f) => { await api('DELETE', 'conta', f); location.hash = '#/'; esquecer(); avisar('Conta excluída.'); })}>
-    <p>Todos os lançamentos, repasses e cadastros são apagados na hora. Não dá para recuperar. Se quiser guardar, baixe seus dados antes.</p>
+    <p>Todas as anotações, pagamentos e cadastros são apagados na hora. Não dá para recuperar. Se quiser guardar, baixe seus dados antes.</p>
     ${!demo && html`<${Campo} rotulo="Sua senha"><input type="password" required autocomplete="current-password" ...${form.campo('senha')} /><//>`}
     <${ErroForm}>${form.erro}<//><${Botao} tipo="submit" estilo="perigo" class="largo" ocupado=${form.ocupado}>Excluir tudo<//></form><//>`;
 }

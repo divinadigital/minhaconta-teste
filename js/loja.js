@@ -16,6 +16,7 @@ let estado = {
   fila: ler('mc.fila', []), // lançamentos feitos sem internet, esperando envio
   semRede: false,
   tema: ler('mc.tema', 'auto'),
+  letra: ler('mc.letra', 'normal'),
   filtros: { meses: 6, mes: null, unidadeId: '', convenioId: '', uf: '' },
   aviso: null,
 };
@@ -163,7 +164,8 @@ export const descartarFila = () => salvarFila([]);
 export function esquecer() {
   for (const k of ['mc.dados', 'mc.rascunho', 'mc.local']) guardar(k, null);
   catalogo = null;
-  definir({ dados: null, filtros: { meses: 6, mes: null, unidadeId: '', convenioId: '', uf: '' } });
+  // O "Desfazer" de um aviso não vale para a próxima conta.
+  definir({ dados: null, aviso: estado.aviso?.acao ? null : estado.aviso, filtros: { meses: 6, mes: null, unidadeId: '', convenioId: '', uf: '' } });
 }
 export async function entrar(caminho, corpo) {
   await api('POST', caminho, corpo);
@@ -212,5 +214,14 @@ export function trocarTema(tema) {
 export function aplicarTema(tema = estado.tema) {
   if (tema === 'auto') delete document.documentElement.dataset.tema;
   else document.documentElement.dataset.tema = tema;
+}
+export function trocarLetra(letra) {
+  guardar('mc.letra', letra);
+  definir({ letra });
+  aplicarLetra(letra);
+}
+export function aplicarLetra(letra = estado.letra) {
+  if (letra === 'normal') delete document.documentElement.dataset.letra;
+  else document.documentElement.dataset.letra = letra;
 }
 export const memoria = { ler, guardar };

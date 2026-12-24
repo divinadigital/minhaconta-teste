@@ -1,6 +1,6 @@
 import { useEffect, useState } from '../../vendor/hooks.js';
 import { Botao, Campo, ErroForm, html, Segmentos, usarFormulario } from '../ui.js';
-import { Legenda, Regua } from '../graficos.js';
+import { Frasco } from '../desenhos.js';
 import { contar, hojeISO, real } from '../dominio.js';
 import { api, avisar, entrar } from '../loja.js';
 
@@ -36,8 +36,8 @@ export function Entrar() {
 
 const Fala = () => html`<section class="entrada-fala">
   <p class="marca"><${Marca} />MinhaConta</p>
-  <h1>Descubra quanto faltou no seu repasse</h1>
-  <p class="entrada-texto">Você anota o que atendeu em cada unidade e convênio. Quando o pagamento cai, o app mostra a diferença e escreve a cobrança para você.</p>
+  <h1>Atendeu, anotou, recebeu certo</h1>
+  <p class="entrada-texto">Anote o que você fez em cada hospital e convênio. Quando o pagamento cair, o app mostra se faltou dinheiro e escreve a cobrança para você.</p>
   <${Exemplo} />
 </section>`;
 
@@ -49,7 +49,7 @@ export function ComecarTeste() {
     <${Fala} />
     <section class="entrada-form folha">
       <h2>Experimente o app</h2>
-      <p class="miudo">Esta é uma versão de teste. O que você lançar fica só neste navegador, e ninguém mais vê.</p>
+      <p class="miudo">Esta é uma versão de teste. O que você anotar fica só neste navegador, e ninguém mais vê.</p>
       <${ErroForm}>${exemplo.erro}<//>
       <${Botao} class="largo" ocupado=${exemplo.ocupado} onClick=${exemplo.enviar(() => entrar('demo', { hoje: hojeISO() }))}>Ver com dados de exemplo<//>
       <form class="entrada-demo" onSubmit=${enviar((f) => entrar('contas', f))}>
@@ -88,11 +88,10 @@ function Exemplo() {
   const feitas = 40, valor = 11000;
   const partes = { recebido: pagas * valor, aReceber: 0, atrasado: 0, faltando: (feitas - pagas) * valor, perdido: 0 };
   return html`<div class="exemplo">
-    <p>Você fez <strong>${feitas} consultas</strong> de ${real(valor)}. A unidade pagou <strong>${pagas}</strong>.</p>
-    <${Regua} partes=${partes} alta rotulo="Exemplo de repasse" />
-    <input type="range" min="0" max=${feitas} value=${pagas} aria-label="Consultas pagas no exemplo" onInput=${(e) => setPagas(Number(e.target.value))} />
-    <${Legenda} partes=${['recebido', 'faltando']} />
-    <p class="exemplo-falta" aria-live="polite">${pagas === feitas ? 'Veio tudo certo.' : html`Faltam <strong>${real(partes.faltando)}</strong>, de ${contar(feitas - pagas, 'consulta', 'consultas')}.`}</p>
+    <div class="exemplo-corpo"><${Frasco} partes=${partes} altura=${150} enfeite />
+      <div><p>Você fez <strong>${feitas} consultas</strong> de ${real(valor)}. O hospital pagou <strong>${pagas}</strong>.</p>
+        <p class="exemplo-falta" aria-live="polite">${pagas === feitas ? 'Veio tudo certo!' : html`Faltaram <strong>${real(partes.faltando)}</strong>, de ${contar(feitas - pagas, 'consulta', 'consultas')}.`}</p></div></div>
+    <label>Mexa e veja: quantas pagaram?<input type="range" min="0" max=${feitas} value=${pagas} onInput=${(e) => setPagas(Number(e.target.value))} /></label>
   </div>`;
 }
 

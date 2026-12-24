@@ -14,6 +14,7 @@ const TIPOS_UNIDADE = new Set(['hospital', 'clinica', 'laboratorio', 'consultori
 const TURNOS = new Set(['', 'manha', 'tarde', 'noite']);
 const ACOES = new Set(['cobrar', 'recuperar', 'encerrar', 'reabrir']);
 export const CAMPOS = ['valor', 'turno', 'referencia', 'observacao'];
+export const LEMBRETES_PADRAO = { hora: 19, prazo: true, pagamento: true, anotar: true, resumo: true };
 export const PROCEDIMENTOS_INICIAIS = [
   ['Consulta', 'consulta'], ['Retorno', 'consulta'], ['Consulta em pronto-socorro', 'consulta'], ['Visita hospitalar', 'consulta'],
   ['Exame', 'exame'], ['Procedimento ambulatorial', 'procedimento'], ['Plantão 12 horas', 'plantao'],
@@ -59,6 +60,7 @@ export const lerLancamento = (l) => ({
   referencia: texto(l.referencia, 'referência', { obrigatorio: false, max: 500 }), observacao: texto(l.observacao, 'observação', { obrigatorio: false, max: 500 }),
 });
 export const lerCampos = (novos, antes) => Object.fromEntries(CAMPOS.map((c) => [c, Boolean(novos?.[c] ?? antes[c])]));
+export const lerLembretes = (novos, antes) => Object.fromEntries(Object.keys(LEMBRETES_PADRAO).map((c) => [c, c === 'hora' ? inteiro(novos?.hora ?? antes.hora, 'hora do lembrete', { max: 23 }) : Boolean(novos?.[c] ?? antes[c])]));
 export const lerLocais = (lista) => {
   if (!Array.isArray(lista) || !lista.length) recusar('Informe pelo menos uma cidade onde a unidade atende.');
   if (lista.length > 60) recusar('São locais demais de uma vez só.');
@@ -76,4 +78,4 @@ export function lerAcao(corpo) {
 }
 export const idDeLancamento = (id) => (/^[0-9a-f-]{36}$/.test(id ?? '') ? id : recusar('Lançamento sem identificação.'));
 
-export const EM_USO = 'Já existem lançamentos com esse cadastro. Desative em vez de excluir, assim o histórico continua certo.';
+export const EM_USO = 'Você já anotou atendimentos com esse cadastro. Desligue em vez de excluir, assim o histórico continua certo.';

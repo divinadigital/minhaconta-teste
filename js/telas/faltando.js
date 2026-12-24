@@ -1,19 +1,21 @@
 import { useMemo, useRef, useState } from '../../vendor/hooks.js';
-import { Botao, Cabeca, Campo, CampoDinheiro, ErroForm, html, Icone, Janela, Segmentos, usarFormulario, Vazio } from '../ui.js';
-import { agrupar, contar, dataLonga, diasEntre, mesLongo, real, somarPartes, textoCobranca } from '../dominio.js';
+import { Botao, Cabeca, Campo, CampoDinheiro, ErroForm, html, Icone, Janela, Segmentos, usarFormulario, usarRota, Vazio } from '../ui.js';
+import { agrupar, contar, dataLonga, diasEntre, mesLongo, partesVazias, real, somarPartes, textoCobranca } from '../dominio.js';
+import { Frasco } from '../desenhos.js';
 import { avisar, gravar, tentar, usarDados } from '../loja.js';
 
 const chaveDe = (r) => ({ unidadeId: r.unidadeId, localId: r.localId, convenioId: r.convenioId, competencia: r.competencia });
 
 export function Faltando() {
   const d = usarDados();
-  const [aba, setAba] = useState('cobrar');
+  const { busca } = usarRota();
+  const [aba, setAba] = useState(['cobrados', 'fechados'].includes(busca.aba) ? busca.aba : 'cobrar');
   const [cobrando, setCobrando] = useState(null);
   const [recuperando, setRecuperando] = useState(null);
   const s = somarPartes(d.repassesCalculados);
   const abertos = d.repassesCalculados.filter((r) => r.partes.faltando > 0 || r.situacao === 'atrasado');
   const listas = {
-    cobrar: abertos.filter((r) => !r.cobrado),
+    cobrar: abertos.filter((r) => !r.cobrado && r.situacao === 'faltando'), // o que atrasou se resolve em Recebi
     cobrados: abertos.filter((r) => r.cobrado),
     fechados: d.repassesCalculados.filter((r) => r.recuperado > 0 && r.partes.faltando === 0 || r.partes.perdido > 0),
   };
@@ -21,26 +23,27 @@ export function Faltando() {
   const valor = (r) => (aba === 'fechados' ? r.recuperado || r.partes.perdido : r.partes.faltando + r.partes.atrasado);
 
   return html`<div>
-    <${Cabeca} titulo="Dinheiro faltando" texto="Pagamentos que vieram menores e pagamentos que não vieram." />
-    <dl class="placar">
-      <div><dt>Em aberto</dt><dd>${real(s.faltando + s.atrasado)}</dd></div>
-      <div><dt>Recuperado com cobrança</dt><dd>${real(s.recuperado)}</dd></div>
-      <div><dt>Dado como perdido</dt><dd>${real(s.perdido)}</dd></div>
-    </dl>
-    <${Segmentos} rotulo="Etapa da cobrança" valor=${aba} aoMudar=${setAba} opcoes=${[['cobrar', `Para cobrar ${listas.cobrar.length}`], ['cobrados', `Cobrados ${listas.cobrados.length}`], ['fechados', `Resolvidos ${listas.fechados.length}`]]} />
+    <${Cabeca} titulo="O que veio faltando" texto="Eu escrevo a cobrança. Você só envia." />
+    <div class="placar">
+      <${Frasco} altura=${128} partes=${{ ...partesVazias(), recebido: s.recuperado, faltando: s.faltando, perdido: s.perdido }} humor=${s.faltando > 0 ? 'preocupado' : 'feliz'} />
+      <dl><div><dt>Falta te pagarem</dt><dd>${real(s.faltando)}</dd></div>
+        <div><dt>Você já recuperou</dt><dd>${real(s.recuperado)}</dd></div>
+        ${s.perdido > 0 && html`<div><dt>Desistiu de cobrar</dt><dd>${real(s.perdido)}</dd></div>`}</dl>
+    </div>
+    <${Segmentos} rotulo="Etapa da cobrança" valor=${aba} aoMudar=${setAba} opcoes=${[['cobrar', `Para cobrar ${listas.cobrar.length}`], ['cobrados', `Já cobrei ${listas.cobrados.length}`], ['fechados', 'Resolvido']]} />
 
     ${!lista.length && html`<${Vazio} titulo=${{ cobrar: 'Nada para cobrar', cobrados: 'Nenhuma cobrança em andamento', fechados: 'Nada resolvido ainda' }[aba]}>
-      ${{ cobrar: 'Quando um pagamento vier menor ou passar do prazo, ele aparece aqui.', cobrados: 'Depois de enviar uma cobrança, acompanhe a resposta por aqui.', fechados: 'Diferenças que você recuperou, ou desistiu de cobrar, ficam guardadas aqui.' }[aba]}<//>`}
+      ${{ cobrar: 'Quando um pagamento vier menor, ele aparece aqui.', cobrados: 'Depois de enviar uma cobrança, acompanhe a resposta por aqui.', fechados: 'Diferenças que você recuperou, ou desistiu de cobrar, ficam guardadas aqui.' }[aba]}<//>`}
 
     <div class="cobrancas">${agrupar(lista, (r) => r.unidadeId).map((g) => html`<section class="folha grupo" key=${g.chave}>
-      <div class="grupo-topo"><div><h3>${d.nomes.unidade(g.chave)}</h3><small>${contar(g.lista.length, 'repasse', 'repasses')}</small></div><strong>${real(g.lista.reduce((t, r) => t + valor(r), 0))}</strong></div>
+      <div class="grupo-topo"><div><h3>${d.nomes.unidade(g.chave)}</h3><small>${contar(g.lista.length, 'pagamento', 'pagamentos')}</small></div><strong>${real(g.lista.reduce((t, r) => t + valor(r), 0))}</strong></div>
       <ul class="faltas">${g.lista.sort((a, b) => a.competencia.localeCompare(b.competencia)).map((r) => html`<li key=${r.chave}>
         <a href=${`#/conferir/${r.chave}`}><strong>${d.nomes.convenio(r.convenioId)}</strong><small>${mesLongo(r.competencia)}, ${d.nomes.local(r.localId)}</small>
           <small class=${`motivo p-${r.situacao}`}><${Icone} nome=${r.situacao === 'atrasado' ? 'warning' : r.situacao === 'recebido' ? 'check-circle' : 'warning-circle'} tam=${14} />${explicar(r, d)}</small></a>
         <b>${real(valor(r))}</b>
-        ${aba === 'cobrados' && r.partes.faltando > 0 && html`<button type="button" class="ligacao" onClick=${() => setRecuperando(r)}>Recebi a diferença</button>`}
+        ${aba === 'cobrados' && r.partes.faltando > 0 && html`<button type="button" class="ligacao" onClick=${() => setRecuperando(r)}>Já me pagaram</button>`}
       </li>`)}</ul>
-      ${aba !== 'fechados' && html`<div class="grupo-acao"><${Botao} estilo=${aba === 'cobrar' ? 'principal' : 'secundario'} icone="clipboard-text" onClick=${() => setCobrando(g.lista)}>${aba === 'cobrar' ? 'Escrever cobrança' : 'Cobrar de novo'}<//></div>`}
+      ${aba !== 'fechados' && html`<div class="grupo-acao"><${Botao} estilo=${aba === 'cobrar' ? 'principal' : 'secundario'} icone="clipboard-text" onClick=${() => setCobrando(g.lista)}>${aba === 'cobrar' ? 'Escrever a cobrança' : 'Cobrar de novo'}<//></div>`}
     </section>`)}</div>
     ${cobrando && html`<${Cobranca} repasses=${cobrando} aoFechar=${() => setCobrando(null)} />`}
     ${recuperando && html`<${Recuperar} r=${recuperando} aoFechar=${() => setRecuperando(null)} />`}
@@ -52,7 +55,7 @@ function explicar(r, d) {
   if (r.situacao === 'recebido') return 'Recuperado por completo';
   if (r.situacao === 'perdido') return 'Você desistiu de cobrar';
   if (r.cobrado) return `Cobrado há ${contar(Math.max(0, diasEntre(r.registro.contestadoEm, d.hoje)), 'dia', 'dias')}`;
-  if (r.limiteContestacao) { const n = diasEntre(d.hoje, r.limiteContestacao); return n < 0 ? 'Prazo para contestar já passou' : n === 0 ? 'Último dia para contestar' : `${contar(n, 'dia', 'dias')} para contestar`; }
+  if (r.limiteContestacao) { const n = diasEntre(d.hoje, r.limiteContestacao); return n < 0 ? 'O prazo para cobrar já passou' : n === 0 ? 'Último dia para cobrar' : `${contar(n, 'dia', 'dias')} para cobrar`; }
   return `Pago a menos em ${dataLonga(r.registro.recebidoEm)}`;
 }
 
@@ -95,7 +98,7 @@ export function Cobranca({ repasses, aoFechar }) {
 export function Recuperar({ r, aoFechar }) {
   const d = usarDados();
   const form = usarFormulario({ valor: r.partes.faltando, quando: d.hoje });
-  return html`<${Janela} titulo="Recebi a diferença" aoFechar=${aoFechar}>
+  return html`<${Janela} titulo="Já me pagaram" aoFechar=${aoFechar}>
     <form onSubmit=${form.enviar(async (f) => {
       if (!f.valor) throw new Error('Digite quanto você recebeu.');
       if (f.valor > r.partes.faltando) throw new Error(`Faltam só ${real(r.partes.faltando)} neste repasse.`);

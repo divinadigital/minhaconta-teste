@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from '../../vendor/hooks.js';
 import { Botao, Campo, CampoDinheiro, Contador, html, Icone, ir, Janela, Segmentos, Vazio } from '../ui.js';
-import { aceita, contar, dataLonga, real, somarDias, TIPOS, valorCombinado } from '../dominio.js';
+import { aceita, contar, dataCurta, dataLonga, real, somarDias, valorCombinado } from '../dominio.js';
 import { api, avisar, gravar, lancar, memoria, recarregar, tentar, usarDados } from '../loja.js';
 
 const chaveLinha = (convenioId, procedimentoId) => `${convenioId}|${procedimentoId}`;
@@ -12,13 +12,15 @@ export function Lancar() {
   const [convenioId, setConvenioId] = useState(null);
   const [escolhendo, setEscolhendo] = useState(false);
   const [todos, setTodos] = useState(false);
+  const [outroDia, setOutroDia] = useState(false);
+  const [maisConvenios, setMaisConvenios] = useState(false);
   const [estado, setEstado] = useState('livre'); // livre, salvando, destacado
   useEffect(() => memoria.guardar('mc.rascunho', Object.keys(r.linhas).length ? r : null), [r]);
 
   const atual = opcoes.find((o) => o.local.id === r.localId) ?? opcoes[0];
   if (!atual) {
     return html`<${Vazio} titulo="Cadastre onde você atende" acao=${html`<${Botao} icone="buildings" onClick=${() => ir('unidades?nova=1')}>Cadastrar unidade<//>`}>
-      Para lançar, o app precisa saber em qual unidade e cidade você atendeu.<//>`;
+      Para anotar, eu preciso saber em que lugar e cidade você atendeu.<//>`;
   }
   const { unidade, local } = atual;
   // Os mais usados neste local vêm primeiro.
@@ -78,49 +80,56 @@ export function Lancar() {
       setEstado('destacado');
       memoria.guardar('mc.local', local.id);
       setTimeout(() => { setR({ data: r.data, localId: local.id, linhas: {}, turno: r.turno, observacao: '' }); setEstado('livre'); }, 450);
-      avisar(guardadoNoAparelho ? `${contar(qtd, 'atendimento guardado', 'atendimentos guardados')} no aparelho. Envio quando a internet voltar.` : `${contar(qtd, 'atendimento lançado', 'atendimentos lançados')}.`,
-        guardadoNoAparelho ? {} : { acao: { nome: 'Desfazer', fazer: () => tentar(async () => { for (const l of lista) await api('DELETE', `lancamentos/${l.id}`); await recarregar(); avisar('Lançamento desfeito.'); }) } });
+      avisar(guardadoNoAparelho ? `${contar(qtd, 'atendimento guardado', 'atendimentos guardados')} no aparelho. Envio quando a internet voltar.` : `${contar(qtd, 'atendimento anotado', 'atendimentos anotados')}.`,
+        guardadoNoAparelho ? {} : { acao: { nome: 'Desfazer', fazer: () => tentar(async () => { for (const l of lista) await api('DELETE', `lancamentos/${l.id}`); await recarregar(); avisar('Pronto, desfiz.'); }) } });
     } catch (e) {
       setEstado('livre');
       avisar(e.message, { erro: true });
     }
   }
 
+  const ontem = somarDias(d.hoje, -1);
+  const poucos = convenios.length <= 6 || maisConvenios;
+  const naTela = poucos ? convenios : convenios.filter((c, i) => i < 5 || c.id === convenio.id || cheias.some((l) => l.convenioId === c.id));
+
   return html`<div class="lancar">
-    <header class="lancar-topo">
-      <h1>Lançar atendimentos</h1>
-      <div class="dias"><${Segmentos} rotulo="Dia" valor=${r.data === d.hoje ? 'hoje' : r.data === somarDias(d.hoje, -1) ? 'ontem' : 'outro'} opcoes=${[['hoje', 'Hoje'], ['ontem', 'Ontem']]} aoMudar=${(v) => setR((x) => ({ ...x, data: v === 'hoje' ? d.hoje : somarDias(d.hoje, -1) }))} />
-        <label class="data-livre"><span class="so-leitor">Data do atendimento</span><input type="date" value=${r.data} max=${d.hoje} onInput=${(e) => e.target.value && setR((x) => ({ ...x, data: e.target.value }))} /></label></div>
-    </header>
+    <header class="lancar-topo"><h1>O que você atendeu?</h1>
+      <a class="falar" href="#/assistente"><${Icone} nome="microphone" />Prefiro falar ou escrever</a></header>
 
     <div class="lancar-corpo"><div>
     <div class="folha bloco">
+      <h2 class="passo"><b>1</b>Quando e onde</h2>
+      <div class="dias"><${Segmentos} rotulo="Dia" valor=${outroDia ? 'outro' : r.data === d.hoje ? 'hoje' : r.data === ontem ? 'ontem' : 'outro'} opcoes=${[['hoje', 'Hoje'], ['ontem', 'Ontem'], ['outro', 'Outro dia']]}
+        aoMudar=${(v) => { setOutroDia(v === 'outro'); if (v !== 'outro') setR((x) => ({ ...x, data: v === 'hoje' ? d.hoje : ontem })); }} />
+        ${(outroDia || (r.data !== d.hoje && r.data !== ontem)) && html`<label class="data-livre"><span class="so-leitor">Data do atendimento</span><input type="date" value=${r.data} max=${d.hoje} onInput=${(e) => e.target.value && setR((x) => ({ ...x, data: e.target.value }))} /></label>`}</div>
       <button type="button" class="timbre" onClick=${() => setEscolhendo(true)} disabled=${opcoes.length < 2}>
-        <span><strong>${unidade.nome}</strong><small><${Icone} nome="map-pin" tam=${14} />${d.nomes.local(local.id)}</small></span>
+        <${Icone} nome="map-pin" tam=${26} /><span><strong>${unidade.nome}</strong><small>${d.nomes.local(local.id)}</small></span>
         ${opcoes.length > 1 && html`<span class="timbre-trocar">Trocar</span>`}
       </button>
 
-      ${!convenios.length ? html`<${Vazio} titulo="Nenhum convênio ligado nesta unidade" acao=${html`<${Botao} onClick=${() => ir(`unidades/${unidade.id}`)}>Escolher convênios<//>`}>Ligue os convênios que ${unidade.nome} atende.<//>` : html`
-      <div class="fichas deslizante" role="group" aria-label="Convênio">${convenios.map((c) => {
+      ${!convenios.length ? html`<${Vazio} titulo="Nenhum convênio ligado aqui" acao=${html`<${Botao} onClick=${() => ir(`unidades/${unidade.id}`)}>Escolher convênios<//>`}>Ligue os convênios que ${unidade.nome} atende.<//>` : html`
+      <h2 class="passo"><b>2</b>Qual convênio</h2>
+      <div class="fichas grandes" role="group" aria-label="Convênio">${naTela.map((c) => {
         const n = cheias.filter((l) => l.convenioId === c.id).reduce((s, l) => s + l.qtd, 0);
-        return html`<button type="button" key=${c.id} ref=${c.id === convenio.id ? (e) => e?.scrollIntoView({ block: 'nearest', inline: 'nearest' }) : null} aria-pressed=${String(c.id === convenio.id)} onClick=${() => { setConvenioId(c.id); setTodos(false); }}>${c.nome}${n > 0 && html`<b>${n}</b>`}</button>`;
-      })}</div>
+        return html`<button type="button" key=${c.id} aria-pressed=${String(c.id === convenio.id)} onClick=${() => { setConvenioId(c.id); setTodos(false); }}>${c.nome}${n > 0 && html`<b>${n}</b>`}</button>`;
+      })}${naTela.length < convenios.length && html`<button type="button" class="ver-todos" onClick=${() => setMaisConvenios(true)}>Ver os ${convenios.length}</button>`}</div>
 
-      ${anterior && !qtd && html`<button type="button" class="repetir" onClick=${repetir}><${Icone} nome="arrow-counter-clockwise" tam=${18} />Começar igual ao dia ${dataLonga(anterior.dia)}</button>`}
+      <h2 class="passo"><b>3</b>Quantos você fez</h2>
+      ${anterior && !qtd && html`<button type="button" class="repetir" onClick=${repetir}><${Icone} nome="arrow-counter-clockwise" tam=${18} />Foi igual ao dia ${dataCurta(anterior.dia)}</button>`}
 
       <ul class="linhas">${visiveis.map((p) => {
         const linha = r.linhas[chaveLinha(convenio.id, p.id)] ?? { qtd: 0 };
         const valor = valorDe(convenio.id, p.id);
         const pedeValor = linha.qtd > 0 && (linha.definir || valor == null || d.usuario.campos.valor);
         return html`<li key=${convenio.id + p.id} class=${linha.qtd ? 'tem' : ''}>
-          <div class="linha-nome"><strong>${p.nome}</strong><small>${valor == null ? `${TIPOS[p.tipo].nome}, sem valor combinado` : `${real(valor)} cada`}</small></div>
+          <div class="linha-nome"><strong>${p.nome}</strong><small>${valor == null ? `Ainda sem valor` : `${real(valor)} cada`}</small></div>
           <${Contador} rotulo=${p.nome} valor=${linha.qtd} aoMudar=${(n) => mexer(convenio.id, p.id, { qtd: n })} />
           ${pedeValor && html`<div class="linha-extra"><span>Quanto você recebe por cada</span><${CampoDinheiro} rotulo=${`Valor de ${p.nome}`} valor=${valor} aoMudar=${(v) => mexer(convenio.id, p.id, { valor: v, definir: linha.definir || valorCombinado(d.valores, { unidadeId: unidade.id, localId: local.id, convenioId: convenio.id, procedimentoId: p.id }) == null })} />
             ${linha.definir && html`<small>Fica guardado como valor combinado com ${unidade.nome}.</small>`}</div>`}
           ${linha.qtd > 0 && d.usuario.campos.referencia && html`<div class="linha-extra cheia"><input maxlength="500" aria-label=${`Guias de ${p.nome}`} placeholder="Guias ou iniciais" value=${linha.referencia ?? ''} onInput=${(e) => mexer(convenio.id, p.id, { referencia: e.target.value })} /></div>`}
         </li>`;
       })}</ul>
-      ${visiveis.length < ativos.length ? html`<button type="button" class="mais" onClick=${() => setTodos(true)}>Mostrar todos os procedimentos</button>` : html`<a class="mais" href="#/procedimentos?novo=1">Cadastrar outro procedimento</a>`}
+      ${visiveis.length < ativos.length ? html`<button type="button" class="mais" onClick=${() => setTodos(true)}>Mostrar tudo o que eu faço</button>` : html`<a class="mais" href="#/procedimentos?novo=1">Cadastrar outro exame ou procedimento</a>`}
 
       ${(d.usuario.campos.turno || d.usuario.campos.observacao) && html`<div class="lancar-extras">
         ${d.usuario.campos.turno && html`<${Campo} rotulo="Turno"><select value=${r.turno} onChange=${(e) => setR((x) => ({ ...x, turno: e.target.value }))}><option value="">Não informar</option><option value="manha">Manhã</option><option value="tarde">Tarde</option><option value="noite">Noite</option></select><//>`}
@@ -130,7 +139,7 @@ export function Lancar() {
 
     <div class=${`canhoto ${qtd ? 'tem' : ''} ${estado}`} aria-live="polite">
       <div><strong>${real(total)}</strong><small>${qtd ? `${contar(qtd, 'atendimento', 'atendimentos')} em ${contar(new Set(cheias.map((l) => l.convenioId)).size, 'convênio', 'convênios')}` : 'Toque no + para contar'}</small></div>
-      <${Botao} onClick=${salvar} disabled=${!qtd || estado !== 'livre'}>${estado === 'salvando' ? 'Salvando' : 'Salvar'}<//>
+      <${Botao} onClick=${salvar} disabled=${!qtd || estado !== 'livre'}>${estado === 'salvando' ? 'Anotando' : 'Anotar'}<//>
     </div>
     </div><${DoDia} d=${d} data=${r.data} /></div>
 
@@ -147,16 +156,16 @@ function DoDia({ d, data }) {
   const quando = data === d.hoje ? 'hoje' : data === somarDias(d.hoje, -1) ? 'ontem' : `em ${dataLonga(data)}`;
   const soma = (lista) => lista.reduce((s, l) => s + l.qtd * l.valorUnit, 0);
   const juntar = (lista, chave) => { const m = new Map(); for (const l of lista) m.set(chave(l), [...(m.get(chave(l)) ?? []), l]); return [...m.values()]; };
-  return html`<aside class="do-dia" aria-label="Já lançado neste dia">
-    <h2>Já lançado ${quando}</h2>
-    ${!doDia.length ? html`<p>Nada ainda. O que você salvar aparece aqui.</p>` : html`
+  return html`<aside class="do-dia" aria-label="Já anotado neste dia">
+    <h2>Já anotado ${quando}</h2>
+    ${!doDia.length ? html`<p>Nada ainda. O que você anotar aparece aqui.</p>` : html`
       <p>${contar(doDia.reduce((s, l) => s + l.qtd, 0), 'atendimento', 'atendimentos')} somando ${real(soma(doDia))}.</p>
       ${juntar(doDia, (l) => l.localId).map((lugar) => html`<section key=${lugar[0].localId}>
         <h3>${d.nomes.unidade(lugar[0].unidadeId)}</h3><small>${d.nomes.local(lugar[0].localId)}</small>
         <ul>${juntar(lugar, (l) => `${l.convenioId}|${l.procedimentoId}`).map((g) => html`<li key=${g[0].id}>
           <span>${g.reduce((s, l) => s + l.qtd, 0)} ${d.nomes.procedimento(g[0].procedimentoId)}<small>${d.nomes.convenio(g[0].convenioId)}</small></span><b>${real(soma(g))}</b></li>`)}</ul>
       </section>`)}
-      <a class="mais" href="#/lancamentos">Corrigir um lançamento</a>`}
+      <a class="mais" href="#/lancamentos">Corrigir algo que anotei</a>`}
   </aside>`;
 }
 

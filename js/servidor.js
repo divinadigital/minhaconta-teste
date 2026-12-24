@@ -3,7 +3,7 @@
 // testes/navegador.test.js confere se as respostas são iguais às do servidor.
 import { montarExemplo } from './exemplo.js';
 import {
-  data, EM_USO, Erro, idDeLancamento, inteiro, lerAcao, lerCampos, lerLancamento, lerLista, lerLocais, lerLocal, lerProcedimento, lerUnidade, mes, PROCEDIMENTOS_INICIAIS, recusar, texto,
+  data, EM_USO, Erro, idDeLancamento, inteiro, lerAcao, lerCampos, lerLancamento, lerLembretes, lerLista, lerLocais, lerLocal, lerProcedimento, lerUnidade, LEMBRETES_PADRAO, mes, PROCEDIMENTOS_INICIAIS, recusar, texto,
 } from './regras.js';
 
 export const TESTE = true;
@@ -54,13 +54,16 @@ const lancamento = (d, l) => {
 const minusculas = (t) => t.replace(/[A-Z]/g, (c) => c.toLowerCase()); // mesma ordem do banco
 const comparar = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 
+const lembretesDe = (d) => ({ ...LEMBRETES_PADRAO, ...d.usuario.lembretes });
+
 // Cada rota recebe os dados (d) e muda o que precisar. Se recusar no meio, nada é gravado.
 const rotas = {
-  'GET dados': ({ d }) => ({ ...d, convenios: [...d.convenios].sort((a, b) => comparar(minusculas(a.nome), minusculas(b.nome))), lancamentos: [...d.lancamentos].sort((a, b) => comparar(a.data, b.data)) }),
+  'GET dados': ({ d }) => ({ ...d, usuario: { ...d.usuario, lembretes: lembretesDe(d) }, convenios: [...d.convenios].sort((a, b) => comparar(minusculas(a.nome), minusculas(b.nome))), lancamentos: [...d.lancamentos].sort((a, b) => comparar(a.data, b.data)) }),
   'PUT conta': ({ d, corpo }) => {
     const campos = lerCampos(corpo.campos, d.usuario.campos);
     Object.assign(d.usuario, { nome: texto(corpo.nome ?? d.usuario.nome, 'nome'), especialidade: texto(corpo.especialidade ?? d.usuario.especialidade, 'especialidade', { obrigatorio: false }), campos });
   },
+  'PUT lembretes': ({ d, corpo }) => { d.usuario.lembretes = lerLembretes(corpo, lembretesDe(d)); },
 
   'POST convenios': ({ d, corpo }) => {
     const nome = texto(corpo.nome, 'nome do convênio');

@@ -9,15 +9,18 @@ export function Cadastros() {
   const d = usarDados();
   const n = (l) => l.filter((x) => x.ativo).length;
   const itens = [
+    ['assistente', 'chat-circle-text', 'Assistente', 'Conte por texto, voz ou foto'],
+    ['lembretes', 'bell', 'Lembretes e WhatsApp', 'Receba avisos no celular'],
+    ['numeros', 'chart-bar', 'Meus números', 'Gráficos e comparações'],
+    ['lancamentos', 'notebook', 'Tudo que anotei', contar(d.lancamentos.length, 'registro', 'registros')],
+    ['unidades', 'buildings', 'Onde eu atendo', contar(n(d.unidades), 'lugar', 'lugares')],
     ['convenios', 'identification-card', 'Convênios', contar(n(d.convenios), 'ligado', 'ligados')],
-    ['unidades', 'buildings', 'Unidades e locais', contar(n(d.unidades), 'ligada', 'ligadas')],
-    ['procedimentos', 'stethoscope', 'Consultas, exames e procedimentos', contar(n(d.procedimentos), 'ligado', 'ligados')],
-    ['campos', 'sliders-horizontal', 'Campos do lançamento', 'Ligue só o que você usa'],
-    ['lancamentos', 'notebook', 'Todos os lançamentos', contar(d.lancamentos.length, 'registro', 'registros')],
-    ['conta', 'user-circle', 'Minha conta', d.usuario.nome],
+    ['procedimentos', 'stethoscope', 'O que eu faço', 'Consultas, exames e procedimentos'],
+    ['campos', 'sliders-horizontal', 'O que anotar', 'Ligue só o que você usa'],
+    ['conta', 'user-circle', 'Minha conta', 'Seu nome, letra maior e tema'],
   ];
-  return html`<div><${Cabeca} titulo="Cadastros" />
-    <ul class="folha menu">${itens.map(([rota, icone, nome, texto]) => html`<li key=${rota}><a href=${`#/${rota}`}><${Icone} nome=${icone} tam=${24} /><span><strong>${nome}</strong><small>${texto}</small></span><${Icone} nome="caret-right" tam=${16} /></a></li>`)}</ul></div>`;
+  return html`<div><${Cabeca} titulo="Mais" />
+    <ul class="mais-opcoes">${itens.map(([rota, icone, nome, texto]) => html`<li key=${rota}><a class="folha" href=${`#/${rota}`}><${Icone} nome=${icone} tam=${30} /><strong>${nome}</strong><small>${texto}</small></a></li>`)}</ul></div>`;
 }
 
 /* ---------- convênios ---------- */
@@ -60,7 +63,7 @@ export function Convenios() {
     ${c.proprio && html`<${BotaoIcone} nome="pencil-simple" rotulo=${`Editar ${c.nome}`} onClick=${() => setEditando(c)} />`}</li>`;
 
   return html`<div>
-    <${Cabeca} titulo="Convênios" texto="Ligue os que você atende. Os desligados somem do lançamento, mas o histórico continua.">
+    <${Cabeca} titulo="Convênios" texto="Ligue os que você atende. Os desligados somem da tela Atendi, mas o histórico continua.">
       <${Botao} icone="plus" onClick=${() => setEditando({ nome: '' })}>Cadastrar convênio<//><//>
     <div class="busca"><${Icone} nome="magnifying-glass" /><input type="search" placeholder="Buscar pelo nome ou registro ANS" aria-label="Buscar convênio" value=${busca} onInput=${(e) => { setBusca(e.target.value); }} /></div>
     ${tipos.length > 1 && html`<div class="fichas rolante" role="group" aria-label="Tipo de convênio"><button type="button" aria-pressed=${String(!tipo)} onClick=${() => setTipo('')}>Todos</button>${tipos.map((t) => html`<button type="button" key=${t} aria-pressed=${String(t === tipo)} onClick=${() => { setTipo(t === tipo ? '' : t); }}>${t}</button>`)}</div>`}
@@ -106,7 +109,7 @@ export function Unidades() {
   const [nova, setNova] = useState(Boolean(busca.nova));
   const trocar = (u, ativo) => gravarNaHora((x) => ({ ...x, unidades: x.unidades.map((y) => (y.id === u.id ? { ...y, ativo } : y)) }), 'PUT', `unidades/${u.id}`, { ...u, ativo });
   return html`<div>
-    <${Cabeca} titulo="Unidades" texto="Cada lugar que te paga. Uma unidade pode ter locais em várias cidades e estados."><${Botao} icone="plus" onClick=${() => setNova(true)}>Cadastrar unidade<//><//>
+    <${Cabeca} titulo="Onde eu atendo" texto="Cada lugar que te paga. O mesmo hospital pode ter endereços em várias cidades e estados."><${Botao} icone="plus" onClick=${() => setNova(true)}>Cadastrar unidade<//><//>
     ${!d.unidades.length ? html`<${Vazio} titulo="Nenhuma unidade ainda" acao=${html`<${Botao} icone="buildings" onClick=${() => setNova(true)}>Cadastrar a primeira<//>`}>Cadastre o hospital, a clínica ou o consultório onde você atende.<//>`
       : html`<ul class="unidades">${d.unidades.map((u) => html`<li key=${u.id} class=${`folha ${u.ativo ? '' : 'desligada'}`}>
         <div class="unidade-topo"><a href=${`#/unidades/${u.id}`}><h2>${u.nome}</h2><small>${TIPOS_UNIDADE[u.tipo]}</small></a><${Interruptor} escondeRotulo rotulo=${`Usar ${u.nome}`} ligado=${u.ativo} aoMudar=${(v) => trocar(u, v)} /></div>
@@ -172,7 +175,7 @@ function DetalheUnidade({ u, d }) {
   }
   const convenios = d.convenios.filter((c) => c.ativo);
   return html`<div>
-    <${Cabeca} titulo=${u.nome} voltar=${['unidades', 'Unidades']} />
+    <${Cabeca} titulo=${u.nome} voltar=${['unidades', 'Onde eu atendo']} />
     <div class="unidade-grade">
       <section class="folha bloco"><h2>Locais de atendimento</h2>
         <ul class="lista-liga">${u.locais.map((l) => html`<li key=${l.id}><${Interruptor} ligado=${l.ativo} rotulo=${`${l.cidade}/${l.uf}`} ajuda=${l.nome} aoMudar=${(v) => trocarLocal(l, v)} /><${BotaoIcone} nome="pencil-simple" rotulo=${`Editar ${l.cidade}`} onClick=${() => setLocal(l)} /></li>`)}</ul>
@@ -255,7 +258,7 @@ export function Procedimentos() {
   const [editando, setEditando] = useState(busca.novo ? { nome: '', tipo: 'exame', codigo: '' } : null);
   const trocar = (p, ativo) => gravarNaHora((x) => ({ ...x, procedimentos: x.procedimentos.map((y) => (y.id === p.id ? { ...y, ativo } : y)) }), 'PUT', `procedimentos/${p.id}`, { ...p, ativo });
   return html`<div>
-    <${Cabeca} titulo="Consultas, exames e procedimentos" texto="O que você conta no lançamento."><${Botao} icone="plus" onClick=${() => setEditando({ nome: '', tipo: 'exame', codigo: '' })}>Cadastrar<//><//>
+    <${Cabeca} titulo="O que eu faço" texto="As consultas, exames e procedimentos que você conta."><${Botao} icone="plus" onClick=${() => setEditando({ nome: '', tipo: 'exame', codigo: '' })}>Cadastrar<//><//>
     <div class="duas-listas">${Object.entries(TIPOS).map(([tipo, t]) => {
       const lista = d.procedimentos.filter((p) => p.tipo === tipo);
       return html`<section key=${tipo}><h2 class="lista-titulo">${t.plural} <b>${lista.length}</b></h2>${lista.length ? html`<ul class="folha lista-liga">${lista.map((p) => html`<li key=${p.id}><${Interruptor} ligado=${p.ativo} rotulo=${p.nome} ajuda=${p.codigo && `Código ${p.codigo}`} aoMudar=${(v) => trocar(p, v)} /><${BotaoIcone} nome="pencil-simple" rotulo=${`Editar ${p.nome}`} onClick=${() => setEditando(p)} /></li>`)}</ul>` : html`<p class="calmo">Nenhum cadastrado.</p>`}</section>`;
@@ -281,10 +284,10 @@ function EditarProcedimento({ p, aoFechar }) {
   </form><//>`;
 }
 
-/* ---------- campos do lançamento ---------- */
+/* ---------- o que anotar ---------- */
 
 const CAMPOS = [
-  ['valor', 'Mudar o valor na hora', 'Mostra o preço de cada item no lançamento, para um dia fora do combinado.'],
+  ['valor', 'Mudar o valor na hora', 'Mostra o preço de cada item na hora de anotar, para um dia fora do combinado.'],
   ['turno', 'Turno', 'Manhã, tarde ou noite.'],
   ['referencia', 'Número da guia ou iniciais', 'É a melhor prova na hora de cobrar. Use guia ou iniciais, nunca o nome completo do paciente.'],
   ['observacao', 'Observação', 'Um texto livre para o dia.'],
@@ -292,6 +295,6 @@ const CAMPOS = [
 export function Campos() {
   const d = usarDados();
   const trocar = (c, v) => gravarNaHora((x) => ({ ...x, usuario: { ...x.usuario, campos: { ...x.usuario.campos, [c]: v } } }), 'PUT', 'conta', { campos: { [c]: v } });
-  return html`<div class="estreita"><${Cabeca} titulo="Campos do lançamento" texto="Dia, unidade, convênio e quantidade aparecem sempre. O resto, você escolhe." />
+  return html`<div class="estreita"><${Cabeca} titulo="O que anotar" texto="Dia, lugar, convênio e quantidade aparecem sempre. O resto, você escolhe." />
     <ul class="folha lista-liga">${CAMPOS.map(([c, nome, ajuda]) => html`<li key=${c}><${Interruptor} ligado=${d.usuario.campos[c]} rotulo=${nome} ajuda=${ajuda} aoMudar=${(v) => trocar(c, v)} /></li>`)}</ul></div>`;
 }

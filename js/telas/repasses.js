@@ -1,75 +1,100 @@
 import { useState } from '../../vendor/hooks.js';
-import { Botao, Cabeca, Campo, CampoDinheiro, Contador, baixar, confirmar, Etiqueta, html, Icone, ir, Segmentos, Seletor, usarComputador, usarRota, Vazio } from '../ui.js';
+import { Botao, Cabeca, Campo, CampoDinheiro, Contador, baixar, confirmar, Etiqueta, html, Icone, ir, Janela, Segmentos, Seletor, usarComputador, usarRota, Vazio } from '../ui.js';
 import { Legenda, Regua } from '../graficos.js';
-import { agrupar, competenciaDe, contar, dataLonga, diasEntre, dinheiroParaCampo, gerarCSV, mesCurto, mesesAte, mesLongo, MOTIVOS, motivoProvavel, ORDEM_PARTES, PARTES, real, realCurto } from '../dominio.js';
+import { agrupar, competenciaDe, contar, dataCurta, dataLonga, diasEntre, dinheiroParaCampo, gerarCSV, mesCurto, mesesAte, mesLongo, MOTIVOS, motivoProvavel, ORDEM_PARTES, PARTES, real, realCurto } from '../dominio.js';
 import { avisar, gravar, tentar, usarDados } from '../loja.js';
 import { Cobranca, Recuperar } from './faltando.js';
 
 const chaveDe = (r) => ({ unidadeId: r.unidadeId, localId: r.localId, convenioId: r.convenioId, competencia: r.competencia });
 const tudoCerto = (r, quando) => ({ ...chaveDe(r), recebidoEm: quando, totalPago: null, itens: r.itens.map((i) => ({ procedimentoId: i.procedimentoId, qtdPaga: i.qtd, valorPago: i.previsto })) });
 
-/** Frase curta sobre o prazo ou o resultado, para listas. */
-function detalhe(r, hoje) {
-  if (r.situacao === 'recebido' && !r.registro?.recebidoEm) return 'Sem valor a receber';
-  if (r.situacao === 'atrasado') return `${contar(r.diasAtraso, 'dia', 'dias')} de atraso${r.cobrado ? ', já cobrado' : ''}`;
-  if (r.situacao === 'aReceber') { const n = diasEntre(hoje, r.vencimento); return n <= 0 ? 'Previsto para hoje' : `Previsto para ${dataLonga(r.vencimento)}`; }
+/** Frase curta sobre o resultado, para listas. */
+function detalhe(r) {
   if (r.situacao === 'faltando') return `Faltam ${real(r.partes.faltando)}${r.cobrado ? ', já cobrado' : ''}`;
-  if (r.situacao === 'perdido') return `${real(r.partes.perdido)} não recuperados`;
-  return r.recuperado ? `Completo depois da cobrança` : `Pago em ${dataLonga(r.registro.recebidoEm)}`;
+  if (r.situacao === 'perdido') return `${real(r.partes.perdido)} que você desistiu de cobrar`;
+  return r.recuperado ? 'Completo depois que você cobrou' : `Pago em ${dataLonga(r.registro.recebidoEm)}`;
 }
+
+const ABAS = ['conferir', 'chegando', 'conferidos'];
+const VAZIOS = {
+  conferir: ['Nada para conferir', 'Quando o prazo de um pagamento chegar, eu pergunto aqui se ele caiu.'],
+  chegando: ['Nada a caminho', 'Os pagamentos aparecem sozinhos, a partir do que você anota.'],
+  conferidos: ['Nenhum pagamento conferido', 'Depois que você responder se o pagamento caiu, ele fica guardado aqui.'],
+};
 
 export function Repasses() {
   const d = usarDados();
   const { busca } = usarRota();
   const computador = usarComputador();
-  const [vista, setVista] = useState('lista');
-  const [quantos, setQuantos] = useState(3);
+  const [cobrando, setCobrando] = useState(null);
+  const [diferente, setDiferente] = useState(null);
+  const aba = [...ABAS, 'mapa'].includes(busca.aba) && (busca.aba !== 'mapa' || computador) ? busca.aba : 'conferir';
   const mudar = (x) => { const q = new URLSearchParams(Object.entries({ ...busca, ...x }).filter(([, v]) => v)); ir(`repasses${q.size ? `?${q}` : ''}`); };
 
-  const lista = d.repassesCalculados.filter((r) => (!busca.unidade || r.unidadeId === busca.unidade) && (!busca.mes || r.competencia === busca.mes));
-  const visiveis = lista.filter((r) => !busca.situacao || r.partes[busca.situacao] > 0);
-  const meses = agrupar(visiveis, (r) => r.competencia).sort((a, b) => b.chave.localeCompare(a.chave));
-  const todosMeses = [...new Set(d.repassesCalculados.map((r) => r.competencia))].sort().reverse();
+  const lista = d.repassesCalculados.filter((r) => !busca.unidade || r.unidadeId === busca.unidade);
+  const cartoes = (f) => agrupar(lista.filter(f), (r) => `${r.competencia}|${r.localId}`).map((g) => ({ ...g, vencimento: g.lista.map((r) => r.vencimento).sort()[0] })).sort((a, b) => a.vencimento.localeCompare(b.vencimento));
+  const grupos = { conferir: cartoes((r) => r.situacao === 'atrasado'), chegando: cartoes((r) => r.situacao === 'aReceber') };
+  const conferidos = lista.filter((r) => r.registro?.recebidoEm);
 
   function exportar() {
-    const linhas = visiveis.map((r) => [mesLongo(r.competencia), d.nomes.unidade(r.unidadeId), d.nomes.local(r.localId), d.nomes.convenio(r.convenioId), r.qtd, dinheiroParaCampo(r.previsto), dinheiroParaCampo(r.partes.recebido), dinheiroParaCampo(r.partes.faltando + r.partes.perdido), PARTES[r.situacao].nome, dataLonga(r.vencimento)]);
-    baixar('repasses.csv', gerarCSV(['Mês', 'Unidade', 'Local', 'Convênio', 'Atendimentos', 'Esperado', 'Recebido', 'Falta', 'Situação', 'Previsão'], linhas));
+    const linhas = lista.map((r) => [mesLongo(r.competencia), d.nomes.unidade(r.unidadeId), d.nomes.local(r.localId), d.nomes.convenio(r.convenioId), r.qtd, dinheiroParaCampo(r.previsto), dinheiroParaCampo(r.partes.recebido), dinheiroParaCampo(r.partes.faltando + r.partes.perdido), PARTES[r.situacao].nome, dataLonga(r.vencimento)]);
+    baixar('pagamentos.csv', gerarCSV(['Mês', 'Unidade', 'Local', 'Convênio', 'Atendimentos', 'Esperado', 'Recebido', 'Falta', 'Situação', 'Previsão'], linhas));
   }
-  async function conferirTudo(grupo) {
-    const lote = grupo.lista.filter((r) => !r.registro?.recebidoEm && r.previsto > 0);
-    const total = lote.reduce((s, r) => s + r.previsto, 0);
-    const sim = await confirmar({ titulo: 'Veio tudo certo?', acao: 'Sim, veio tudo', texto: `Vou marcar ${contar(lote.length, 'pagamento', 'pagamentos')} como recebidos sem diferença, somando ${real(total)}, com a data de hoje.` });
-    if (sim) await tentar(async () => { await gravar('PUT', 'repasses', { lista: lote.map((r) => tudoCerto(r, d.hoje)) }); avisar('Pagamentos conferidos.'); });
+  async function veioCerto(g) {
+    const sim = await confirmar({ titulo: 'Veio tudo certo?', acao: 'Sim, veio tudo', texto: `Vou marcar que ${real(g.previsto)} caíram na sua conta sem diferença. ${d.nomes.unidade(g.lista[0].unidadeId)}, ${mesLongo(g.lista[0].competencia)}.` });
+    if (sim) await tentar(async () => { await gravar('PUT', 'repasses', { lista: g.lista.map((r) => tudoCerto(r, d.hoje)) }); avisar('Que bom! Pagamento conferido.'); });
   }
+  const outro = (g) => (g.lista.length === 1 ? ir(`conferir/${g.lista[0].chave}`) : setDiferente(g));
 
   return html`<div>
-    <${Cabeca} titulo="Repasses" texto="Quando o pagamento cair, confira aqui se veio tudo.">
-      ${computador && html`<${Segmentos} rotulo="Forma de ver" valor=${vista} aoMudar=${setVista} opcoes=${[['lista', 'Lista'], ['mapa', 'Mapa']]} /><${Botao} estilo="secundario" icone="download-simple" onClick=${exportar} disabled=${!visiveis.length}>Baixar planilha<//>`}
+    <${Cabeca} titulo="O pagamento caiu?" texto="Olhe o extrato e me conte. Eu faço a conta do que faltou.">
+      ${computador && html`<${Botao} estilo="secundario" icone="download-simple" onClick=${exportar} disabled=${!lista.length}>Baixar planilha<//>`}
     <//>
-    <div class="filtros">
-      <${Seletor} rotulo="Situação" valor=${busca.situacao ?? ''} ativo=${busca.situacao} aoMudar=${(v) => mudar({ situacao: v })}><option value="">Todas as situações</option>${ORDEM_PARTES.map((p) => html`<option key=${p} value=${p}>${PARTES[p].nome}</option>`)}<//>
-      <${Seletor} rotulo="Unidade" valor=${busca.unidade ?? ''} ativo=${busca.unidade} aoMudar=${(v) => mudar({ unidade: v })}><option value="">Todas as unidades</option>${d.unidades.map((u) => html`<option key=${u.id} value=${u.id}>${u.nome}</option>`)}<//>
-      <${Seletor} rotulo="Mês" valor=${busca.mes ?? ''} ativo=${busca.mes} aoMudar=${(v) => mudar({ mes: v })}><option value="">Todos os meses</option>${todosMeses.map((m) => html`<option key=${m} value=${m}>${mesLongo(m)}</option>`)}<//>
-    </div>
+    <div class="abas"><${Segmentos} rotulo="Pagamentos" valor=${aba} aoMudar=${(v) => mudar({ aba: v })} opcoes=${[['conferir', `Para conferir${grupos.conferir.length ? ` ${grupos.conferir.length}` : ''}`], ['chegando', 'Vai chegar'], ['conferidos', 'Já conferi'], ...(computador ? [['mapa', 'Mapa']] : [])]} />
+      ${d.unidades.length > 1 && html`<${Seletor} rotulo="Unidade" valor=${busca.unidade ?? ''} ativo=${busca.unidade} aoMudar=${(v) => mudar({ unidade: v })}><option value="">Todos os lugares</option>${d.unidades.map((u) => html`<option key=${u.id} value=${u.id}>${u.nome}</option>`)}<//>`}</div>
 
-    ${!visiveis.length ? html`<${Vazio} titulo=${lista.length ? 'Nada nesta situação' : 'Nenhum repasse ainda'}>${lista.length ? 'Troque o filtro para ver os outros repasses.' : 'Os repasses aparecem sozinhos, a partir dos atendimentos que você lança.'}<//>`
-      : vista === 'mapa' && computador ? html`<${Mapa} lista=${visiveis} d=${d} />` : html`
-      ${meses.slice(0, quantos).map((m) => html`<section class="mes" key=${m.chave}>
-        <header><h2>${mesLongo(m.chave)}</h2><span>${real(m.previsto)}</span></header>
-        ${agrupar(m.lista, (r) => r.localId).map((g) => {
-          const abertos = g.lista.filter((r) => !r.registro?.recebidoEm && r.previsto > 0);
-          const cabeConferir = abertos.length > 0 && competenciaDe(d.hoje) > m.chave;
-          return html`<div class="folha grupo" key=${g.chave}>
-            <div class="grupo-topo"><div><h3>${d.nomes.unidade(g.lista[0].unidadeId)}</h3><small><${Icone} nome="map-pin" tam=${14} />${d.nomes.local(g.chave)}</small></div><strong>${real(g.previsto)}</strong></div>
-            <${Regua} partes=${g} rotulo=${d.nomes.unidade(g.lista[0].unidadeId)} />
-            <ul class="repasses">${g.lista.map((r) => html`<li key=${r.chave}><a href=${`#/conferir/${r.chave}`}>
-              <span class="repasse-nome"><strong>${d.nomes.convenio(r.convenioId)}</strong><small>${detalhe(r, d.hoje)}</small></span>
-              <${Etiqueta} parte=${r.situacao} /><b>${real(r.previsto)}</b><${Icone} nome="caret-right" tam=${14} /></a></li>`)}</ul>
-            ${cabeConferir && html`<button type="button" class="tudo-certo" onClick=${() => conferirTudo(g)}><${Icone} nome="check" />Veio tudo certo ${abertos.length > 1 ? `nos ${abertos.length} em aberto` : 'neste'}</button>`}
-          </div>`;
-        })}</section>`)}
-      ${meses.length > quantos && html`<${Botao} estilo="secundario" class="largo" onClick=${() => setQuantos(quantos + 3)}>Mostrar meses anteriores<//>`}`}
+    ${aba === 'mapa' ? (lista.length ? html`<${Mapa} lista=${lista} d=${d} />` : null)
+      : !(aba === 'conferidos' ? conferidos : grupos[aba]).length ? html`<${Vazio} titulo=${VAZIOS[aba][0]}>${VAZIOS[aba][1]}<//>`
+      : aba === 'conferidos' ? html`<${Conferidos} lista=${conferidos} d=${d} />`
+      : html`<div class="pagamentos">${grupos[aba].map((g) => html`<${Pagamento} key=${g.chave} g=${g} d=${d} aoCerto=${() => veioCerto(g)} aoDiferente=${() => outro(g)} aoCobrar=${() => setCobrando(g.lista)} />`)}</div>`}
+    ${diferente && html`<${Janela} titulo="Qual convênio veio diferente?" aoFechar=${() => setDiferente(null)}>
+      <p>${d.nomes.unidade(diferente.lista[0].unidadeId)}, ${mesLongo(diferente.lista[0].competencia)}. Escolha um de cada vez.</p>
+      <ul class="escolha">${diferente.lista.map((r) => html`<li key=${r.chave}><button type="button" onClick=${() => ir(`conferir/${r.chave}`)}><span>${d.nomes.convenio(r.convenioId)}<small>Você atendeu ${real(r.previsto)}</small></span><${Icone} nome="caret-right" /></button></li>`)}</ul><//>`}
+    ${cobrando && html`<${Cobranca} repasses=${cobrando} aoFechar=${() => setCobrando(null)} />`}
   </div>`;
+}
+
+/** Um pagamento esperado, com a pergunta que interessa: caiu ou não? */
+function Pagamento({ g, d, aoCerto, aoDiferente, aoCobrar }) {
+  const [r] = g.lista;
+  const atrasou = r.situacao === 'atrasado';
+  const dias = Math.abs(diasEntre(d.hoje, g.vencimento));
+  const cobrou = g.lista.map((x) => x.registro?.contestadoEm).filter(Boolean).sort().at(-1);
+  return html`<section class="folha pagamento">
+    <header><div><h2>${d.nomes.unidade(r.unidadeId)}</h2><small>${d.nomes.local(r.localId)}</small></div><strong>${real(g.previsto)}</strong></header>
+    <p>Atendimentos de ${mesLongo(r.competencia)}${g.lista.length > 1 ? `, ${g.lista.length} convênios` : `, ${d.nomes.convenio(r.convenioId)}`}.</p>
+    <p class=${`quando ${atrasou ? 'atrasou' : ''}`}><${Icone} nome="calendar-blank" />${atrasou ? `Era para cair em ${dataCurta(g.vencimento)}, há ${contar(dias, 'dia', 'dias')}` : dias === 0 ? 'Deve cair hoje' : `Deve cair até ${dataCurta(g.vencimento)}, em ${contar(dias, 'dia', 'dias')}`}</p>
+    ${cobrou && html`<p class="quando"><${Icone} nome="check-circle" />Você cobrou em ${dataCurta(cobrou)}</p>`}
+    <div class="respostas" role="group" aria-label=${`O pagamento de ${d.nomes.unidade(r.unidadeId)} caiu?`}>
+      <button type="button" class="sim" onClick=${aoCerto}><${Icone} nome="check" tam=${26} />Veio certo</button>
+      <button type="button" onClick=${aoDiferente}><${Icone} nome="pencil-simple" tam=${26} />Veio diferente</button>
+      ${atrasou && html`<button type="button" onClick=${aoCobrar}><${Icone} nome="x" tam=${26} />${cobrou ? 'Cobrar de novo' : 'Não caiu'}</button>`}
+    </div></section>`;
+}
+
+/** O que já foi respondido, mês a mês. */
+function Conferidos({ lista, d }) {
+  const [quantos, setQuantos] = useState(3);
+  const meses = agrupar(lista, (r) => r.competencia).sort((a, b) => b.chave.localeCompare(a.chave));
+  return html`${meses.slice(0, quantos).map((m) => html`<section class="mes" key=${m.chave}>
+      <header><h2>${mesLongo(m.chave)}</h2><span>${real(m.previsto)}</span></header>
+      ${agrupar(m.lista, (r) => r.localId).map((g) => html`<div class="folha grupo" key=${g.chave}>
+        <div class="grupo-topo"><div><h3>${d.nomes.unidade(g.lista[0].unidadeId)}</h3><small><${Icone} nome="map-pin" tam=${14} />${d.nomes.local(g.chave)}</small></div><strong>${real(g.previsto)}</strong></div>
+        <${Regua} partes=${g} rotulo=${d.nomes.unidade(g.lista[0].unidadeId)} />
+        <ul class="repasses">${g.lista.map((r) => html`<li key=${r.chave}><a href=${`#/conferir/${r.chave}`}>
+          <span class="repasse-nome"><strong>${d.nomes.convenio(r.convenioId)}</strong><small>${detalhe(r)}</small></span>
+          <${Etiqueta} parte=${r.situacao} /><b>${real(r.previsto)}</b><${Icone} nome="caret-right" tam=${14} /></a></li>`)}</ul></div>`)}</section>`)}
+    ${meses.length > quantos && html`<${Botao} estilo="secundario" class="largo" onClick=${() => setQuantos(quantos + 3)}>Mostrar meses anteriores<//>`}`;
 }
 
 /** Visão de computador: cada quadrado é um pagamento. Buracos e atrasos saltam aos olhos. */
@@ -99,7 +124,7 @@ function Mapa({ lista, d }) {
 export function Conferir({ id }) {
   const d = usarDados();
   const r = d.repassesCalculados.find((x) => x.chave === id);
-  if (!r) return html`<${Vazio} titulo="Repasse não encontrado" acao=${html`<${Botao} onClick=${() => ir('repasses')}>Ver repasses<//>`}>Os lançamentos dele podem ter sido apagados.<//>`;
+  if (!r) return html`<${Vazio} titulo="Pagamento não encontrado" acao=${html`<${Botao} onClick=${() => ir('repasses')}>Ver pagamentos<//>`}>O que você anotou nele pode ter sido apagado.<//>`;
   return html`<${Conferencia} key=${id + (r.registro?.recebidoEm ?? '')} r=${r} d=${d} />`;
 }
 
@@ -107,7 +132,7 @@ function Conferencia({ r, d }) {
   const reg = r.registro;
   const recebeu = Boolean(reg?.recebidoEm);
   const [editando, setEditando] = useState(!recebeu);
-  const [modo, setModo] = useState(r.porTotal ? 'total' : 'itens');
+  const [modo, setModo] = useState(recebeu && !r.porTotal ? 'itens' : 'total');
   const [quando, setQuando] = useState(reg?.recebidoEm ?? d.hoje);
   const [total, setTotal] = useState(r.porTotal ? r.pago : null);
   const [linhas, setLinhas] = useState(() => Object.fromEntries(r.itens.map((i) => [i.procedimentoId, { qtdPaga: i.qtdPaga ?? i.qtd, valorPago: i.pago ?? i.previsto }])));
@@ -137,18 +162,19 @@ function Conferencia({ r, d }) {
   }
 
   return html`<div class="conferir">
-    <${Cabeca} titulo=${d.nomes.convenio(r.convenioId)} voltar=${['repasses', 'Repasses']} texto=${`${d.nomes.unidade(r.unidadeId)}, ${d.nomes.local(r.localId)}. Atendimentos de ${mesLongo(r.competencia)}.`} />
+    <${Cabeca} titulo=${d.nomes.convenio(r.convenioId)} voltar=${[recebeu ? 'repasses?aba=conferidos' : r.situacao === 'atrasado' ? 'repasses' : 'repasses?aba=chegando', 'Recebi']} texto=${`${d.nomes.unidade(r.unidadeId)}, ${d.nomes.local(r.localId)}. Atendimentos de ${mesLongo(r.competencia)}.`} />
 
     <div class="conferir-grade">
     <section class="folha bloco">
       ${editando ? html`
         <div class="conferir-topo">
-          <${Segmentos} rotulo="Como conferir" valor=${modo} aoMudar=${setModo} opcoes=${[['itens', 'Item por item'], ['total', 'Só o total']]} />
+          <${Segmentos} rotulo="Como conferir" valor=${modo} aoMudar=${setModo} opcoes=${[['total', 'Sei o total'], ['itens', 'Item por item']]} />
           <${Campo} rotulo="Dia em que caiu"><input type="date" value=${quando} max=${d.hoje} onInput=${(e) => e.target.value && setQuando(e.target.value)} /><//>
         </div>
-        ${modo === 'total' ? html`<div class="total-unico"><p>Você produziu <strong>${real(r.previsto)}</strong> em ${contar(r.qtd, 'atendimento', 'atendimentos')}.</p>
-            <${Campo} rotulo="Quanto caiu na conta"><${CampoDinheiro} rotulo="Total recebido" valor=${total} aoMudar=${setTotal} /><//>
-            <button type="button" class="ligacao" onClick=${() => setTotal(r.previsto)}>Veio exatamente ${real(r.previsto)}</button></div>`
+        ${modo === 'total' ? html`<div class="total-unico"><p>Você fez ${contar(r.qtd, 'atendimento', 'atendimentos')}. Deveriam cair <strong>${real(r.previsto)}</strong>.</p>
+            <${Campo} rotulo="Quanto caiu na sua conta?"><${CampoDinheiro} rotulo="Total recebido" valor=${total} aoMudar=${setTotal} /><//>
+            <button type="button" class="ligacao" onClick=${() => setTotal(r.previsto)}>Caiu exatamente ${real(r.previsto)}</button>
+            <p class="dica-texto">Tem o demonstrativo da unidade? Toque em Item por item: a cobrança sai mais completa.</p></div>`
           : html`<p class="dica-texto">Já deixei tudo como pago. Mude só o que veio diferente.</p>
           <ul class="itens">${r.itens.map((i) => {
             const l = linhas[i.procedimentoId];
@@ -165,16 +191,16 @@ function Conferencia({ r, d }) {
     </section>
 
     <aside class=${`canhoto fixo ${falta > 0 ? 'falta' : ''}`}>
-      <dl><div><dt>Você produziu</dt><dd>${real(r.previsto)}</dd></div><div><dt>${editando ? 'Está marcando' : 'Pagaram'}</dt><dd>${real(editando ? pago : r.pago)}</dd></div>
+      <dl><div><dt>Deveria cair</dt><dd>${real(r.previsto)}</dd></div><div><dt>${editando ? 'Caiu' : 'Pagaram'}</dt><dd>${real(editando ? pago : r.pago)}</dd></div>
         ${!editando && r.recuperado > 0 && html`<div><dt>Recuperado depois</dt><dd>${real(r.recuperado)}</dd></div>`}</dl>
-      <p class="canhoto-saldo"><small>${(editando ? falta : r.partes.faltando) > 0 ? 'Falta' : 'Diferença'}</small><strong>${real(editando ? falta : r.partes.faltando + r.partes.perdido)}</strong></p>
-      ${editando ? html`<${Botao} class="largo" onClick=${salvar} ocupado=${ocupado}>${falta > 0 ? 'Salvar com diferença' : 'Veio tudo certo'}<//>${recebeu && html`<${Botao} estilo="secundario" class="largo" onClick=${() => setEditando(false)}>Cancelar<//>`}`
+      <p class="canhoto-saldo"><small>${(editando ? falta : r.partes.faltando) > 0 ? 'Faltou' : 'Diferença'}</small><strong>${real(editando ? falta : r.partes.faltando + r.partes.perdido)}</strong></p>
+      ${editando ? html`<${Botao} class="largo" onClick=${salvar} ocupado=${ocupado}>${falta > 0 && !(modo === 'total' && total == null) ? 'Salvar com a diferença' : modo === 'total' && total == null ? 'Salvar' : 'Veio tudo certo'}<//>${recebeu && html`<${Botao} estilo="secundario" class="largo" onClick=${() => setEditando(false)}>Cancelar<//>`}`
         : html`
-        ${r.partes.faltando > 0 && html`<${Botao} class="largo" icone="clipboard-text" onClick=${() => setJanela('cobrar')}>${r.cobrado ? 'Cobrar de novo' : 'Cobrar a diferença'}<//>
-          <${Botao} estilo="secundario" class="largo" icone="hand-coins" onClick=${() => setJanela('recuperar')}>Recebi a diferença<//>
+        ${r.partes.faltando > 0 && html`<${Botao} class="largo" icone="clipboard-text" onClick=${() => setJanela('cobrar')}>${r.cobrado ? 'Cobrar de novo' : 'Cobrar o que faltou'}<//>
+          <${Botao} estilo="secundario" class="largo" icone="hand-coins" onClick=${() => setJanela('recuperar')}>Já me pagaram<//>
           <${Botao} estilo="fantasma" class="largo" onClick=${() => acao('encerrar')}>Desistir de cobrar<//>`}
         ${r.partes.perdido > 0 && html`<${Botao} estilo="secundario" class="largo" onClick=${() => acao('reabrir')}>Voltar a cobrar<//>`}
-        <div class="canhoto-mini"><button type="button" class="ligacao" onClick=${() => setEditando(true)}>Corrigir conferência</button><button type="button" class="ligacao" onClick=${desfazer}>Desfazer</button></div>`}
+        <div class="canhoto-mini"><button type="button" class="ligacao" onClick=${() => setEditando(true)}>Corrigir</button><button type="button" class="ligacao" onClick=${desfazer}>Desfazer</button></div>`}
       ${!recebeu && r.situacao === 'atrasado' && html`<${Botao} estilo="secundario" class="largo" icone="clipboard-text" onClick=${() => setJanela('cobrar')}>Ainda não caiu, cobrar<//>`}
     </aside></div>
     ${janela === 'cobrar' && html`<${Cobranca} repasses=${[r]} aoFechar=${() => setJanela(null)} />`}
@@ -201,5 +227,5 @@ function Resultado({ r, d }) {
 }
 export function prazoTexto(r, hoje) {
   const n = diasEntre(hoje, r.limiteContestacao);
-  return n < 0 ? `Prazo para contestar terminou em ${dataLonga(r.limiteContestacao)}` : n === 0 ? 'Último dia para contestar' : `${contar(n, 'dia', 'dias')} para contestar`;
+  return n < 0 ? `O prazo para cobrar terminou em ${dataLonga(r.limiteContestacao)}` : n === 0 ? 'Último dia para cobrar' : `${contar(n, 'dia', 'dias')} para cobrar`;
 }

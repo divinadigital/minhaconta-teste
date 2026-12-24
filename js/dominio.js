@@ -12,11 +12,11 @@ export const TIPOS = {
 };
 
 export const PARTES = {
-  recebido: { nome: 'Recebido', ajuda: 'Já caiu na sua conta' },
-  aReceber: { nome: 'A receber', ajuda: 'Ainda dentro do prazo' },
-  atrasado: { nome: 'Atrasado', ajuda: 'O prazo passou e nada foi conferido' },
-  faltando: { nome: 'Faltando', ajuda: 'O pagamento veio menor do que devia' },
-  perdido: { nome: 'Dado como perdido', ajuda: 'Você desistiu de cobrar' },
+  recebido: { nome: 'Já recebi', ajuda: 'Caiu na sua conta' },
+  aReceber: { nome: 'Vai chegar', ajuda: 'Ainda está no prazo' },
+  atrasado: { nome: 'Atrasou', ajuda: 'O prazo passou e você não conferiu' },
+  faltando: { nome: 'Veio faltando', ajuda: 'Pagaram menos do que deviam' },
+  perdido: { nome: 'Desisti', ajuda: 'Você parou de cobrar' },
 };
 export const ORDEM_PARTES = Object.keys(PARTES);
 

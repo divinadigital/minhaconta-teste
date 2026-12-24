@@ -23,21 +23,21 @@ export function Lancamentos() {
         l.qtd, dinheiroParaCampo(l.valorUnit), dinheiroParaCampo(l.qtd * l.valorUnit), TURNOS[l.turno] ?? '', l.referencia, l.observacao])));
   }
   async function apagar(l) {
-    if (await confirmar({ titulo: 'Apagar este lançamento?', acao: 'Apagar', perigo: true, texto: `${l.qtd} ${d.nomes.procedimento(l.procedimentoId)}, ${d.nomes.convenio(l.convenioId)}, dia ${dataLonga(l.data)}. O valor sai dos seus totais e não dá para recuperar.` })) {
-      await tentar(async () => { await gravar('DELETE', `lancamentos/${l.id}`); avisar('Lançamento apagado.'); });
+    if (await confirmar({ titulo: 'Apagar esta anotação?', acao: 'Apagar', perigo: true, texto: `${l.qtd} ${d.nomes.procedimento(l.procedimentoId)}, ${d.nomes.convenio(l.convenioId)}, dia ${dataLonga(l.data)}. O valor sai dos seus totais e não dá para recuperar.` })) {
+      await tentar(async () => { await gravar('DELETE', `lancamentos/${l.id}`); avisar('Apagado.'); });
     }
   }
 
   return html`<div>
-    <${Cabeca} titulo="Lançamentos" texto=${`${contar(qtd, 'atendimento', 'atendimentos')} somando ${real(total)}.`}>
-      <${Botao} estilo="secundario" icone="download-simple" onClick=${exportar} disabled=${!lista.length}>Baixar planilha<//><${Botao} icone="plus" onClick=${() => ir('lancar')}>Lançar<//><//>
+    <${Cabeca} titulo="Tudo que anotei" texto=${`${contar(qtd, 'atendimento', 'atendimentos')} somando ${real(total)}.`}>
+      <${Botao} estilo="secundario" icone="download-simple" onClick=${exportar} disabled=${!lista.length}>Baixar planilha<//><${Botao} icone="plus" onClick=${() => ir('lancar')}>Anotar<//><//>
     <div class="filtros">
       <${Seletor} rotulo="Mês" valor=${f.mes} ativo=${f.mes} aoMudar=${(v) => mudar({ mes: v })}><option value="">Todos os meses</option>${meses.map((m) => html`<option key=${m} value=${m}>${mesLongo(m)}</option>`)}<//>
       <${Seletor} rotulo="Unidade" valor=${f.unidadeId} ativo=${f.unidadeId} aoMudar=${(v) => mudar({ unidadeId: v })}><option value="">Todas as unidades</option>${d.unidades.map((u) => html`<option key=${u.id} value=${u.id}>${u.nome}</option>`)}<//>
       <${Seletor} rotulo="Convênio" valor=${f.convenioId} ativo=${f.convenioId} aoMudar=${(v) => mudar({ convenioId: v })}><option value="">Todos os convênios</option>${d.convenios.map((c) => html`<option key=${c.id} value=${c.id}>${c.nome}</option>`)}<//>
       <${Seletor} rotulo="Tipo" valor=${f.tipo} ativo=${f.tipo} aoMudar=${(v) => mudar({ tipo: v })}><option value="">Todos os tipos</option>${Object.entries(TIPOS).map(([k, t]) => html`<option key=${k} value=${k}>${t.plural}</option>`)}<//>
     </div>
-    ${!lista.length ? html`<${Vazio} titulo="Nenhum lançamento aqui" acao=${html`<${Botao} icone="plus" onClick=${() => ir('lancar')}>Lançar atendimentos<//>`}>Troque os filtros ou lance os atendimentos deste mês.<//>` : html`
+    ${!lista.length ? html`<${Vazio} titulo="Nada anotado aqui" acao=${html`<${Botao} icone="plus" onClick=${() => ir('lancar')}>Anotar atendimentos<//>`}>Troque os filtros ou anote os atendimentos deste mês.<//>` : html`
     <div class="folha tabela-larga"><table class="tabela dados">
       <thead><tr><th>Dia</th><th>Unidade</th><th>Convênio</th><th>Procedimento</th><th>Qtd.</th><th>Cada</th><th>Total</th><th><span class="so-leitor">Ações</span></th></tr></thead>
       <tbody>${lista.slice(0, quantos).map((l) => html`<tr key=${l.id}>
@@ -55,12 +55,12 @@ function Editar({ l, d, aoFechar }) {
   const { f, setF, campo } = form;
   const unidade = d.mapas.unidades.get(f.unidadeId);
   const convenios = d.convenios.filter((c) => c.ativo || c.id === l.convenioId);
-  return html`<${Janela} titulo="Editar lançamento" aoFechar=${aoFechar}><form class="formulario" onSubmit=${form.enviar(async (x) => {
+  return html`<${Janela} titulo="Corrigir" aoFechar=${aoFechar}><form class="formulario" onSubmit=${form.enviar(async (x) => {
     const qtd = parseInt(x.qtd, 10);
     if (!(qtd > 0)) throw new Error('A quantidade precisa ser pelo menos 1.');
     if (x.valorUnit == null) throw new Error('Digite o valor de cada atendimento.');
     await gravar('PUT', `lancamentos/${l.id}`, { ...x, qtd });
-    avisar('Lançamento corrigido.');
+    avisar('Corrigido.');
     aoFechar();
   })}>
     <${Campo} rotulo="Dia"><input type="date" required max=${d.hoje} ...${campo('data')} /><//>
