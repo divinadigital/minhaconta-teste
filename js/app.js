@@ -4,7 +4,7 @@ import { Aviso, html, Icone, Pergunta, usarRota, Vazio } from './ui.js';
 import { aplicarLetra, aplicarTema, descartarFila, enviarFila, iniciar, tentar, usarDados, usarLoja } from './loja.js';
 import { contar } from './dominio.js';
 import { TESTE } from './servidor.js';
-import { ComecarTeste, Entrar, Marca, NovaSenha } from './telas/entrar.js';
+import { ComecarTeste, Entrar, NovaSenha } from './telas/entrar.js';
 import { Inicio } from './telas/inicio.js';
 import { Numeros } from './telas/numeros.js';
 import { Assistente } from './telas/assistente.js';
@@ -15,20 +15,21 @@ import { Faltando } from './telas/faltando.js';
 import { Lancamentos } from './telas/lancamentos.js';
 import { Cadastros, Campos, Convenios, Procedimentos, Unidade, Unidades } from './telas/cadastros.js';
 import { Conta } from './telas/conta.js';
+import { Calendario, Dia } from './telas/dia.js';
+import { Perfil } from './telas/menu.js';
 
 // tela: [componente, item do menu que fica marcado, título da aba]
 const TELAS = {
   inicio: [Inicio, 'inicio', 'Início'], lancar: [Lancar, 'lancar', 'Atendi'], repasses: [Repasses, 'repasses', 'Recebi'], conferir: [Conferir, 'repasses', 'Conferir pagamento'],
   faltando: [Faltando, 'faltando', 'Faltou'], assistente: [Assistente, 'assistente', 'Assistente'], numeros: [Numeros, 'numeros', 'Meus números'],
-  lancamentos: [Lancamentos, 'lancamentos', 'Tudo que anotei'], cadastros: [Cadastros, 'cadastros', 'Mais'],
+  lancamentos: [Lancamentos, 'lancamentos', 'Tudo que anotei'], dia: [Dia, 'lancamentos', 'Calendário'], cadastros: [Cadastros, 'cadastros', 'Mais'],
   convenios: [Convenios, 'convenios', 'Convênios'], unidades: [Unidades, 'unidades', 'Onde eu atendo'], procedimentos: [Procedimentos, 'procedimentos', 'O que eu faço'],
   lembretes: [Lembretes, 'lembretes', 'Lembretes e WhatsApp'], campos: [Campos, 'campos', 'O que anotar'], conta: [Conta, 'conta', 'Minha conta'],
 };
 const PRINCIPAL = [['inicio', 'house', 'Início'], ['repasses', 'hand-coins', 'Recebi'], ['lancar', 'plus', 'Atendi'], ['faltando', 'warning-circle', 'Faltou'], ['cadastros', 'list', 'Mais']];
 const LATERAL = [
-  [['inicio', 'house', 'Início'], ['lancar', 'plus', 'Atendi'], ['repasses', 'hand-coins', 'Recebi'], ['faltando', 'warning-circle', 'Faltou'], ['assistente', 'chat-circle-text', 'Assistente']],
-  [['numeros', 'chart-bar', 'Meus números'], ['lancamentos', 'notebook', 'Tudo que anotei']],
-  [['unidades', 'buildings', 'Onde eu atendo'], ['convenios', 'identification-card', 'Convênios'], ['procedimentos', 'stethoscope', 'O que eu faço'], ['lembretes', 'bell', 'Lembretes'], ['campos', 'sliders-horizontal', 'O que anotar'], ['conta', 'user-circle', 'Minha conta']],
+  ['inicio', 'house', 'Início'], ['lancar', 'plus', 'Atendi'], ['repasses', 'hand-coins', 'Recebi'], ['faltando', 'warning-circle', 'Faltou'],
+  ['assistente', 'chat-circle-text', 'Assistente'], ['numeros', 'chart-bar', 'Meus números'], ['lancamentos', 'notebook', 'Tudo que anotei'], ['cadastros', 'list', 'Mais'],
 ];
 const DE_MAIS = new Set(['numeros', 'lancamentos', 'convenios', 'unidades', 'procedimentos', 'lembretes', 'campos', 'conta', 'assistente']);
 
@@ -54,10 +55,16 @@ function Dentro() {
   };
   const link = ([rota, icone, nome], atual) => html`<a key=${rota} href=${`#/${rota}`} class=${rota === 'lancar' ? 'lancar-nav' : ''} aria-current=${atual === rota ? 'page' : undefined}>
     <span class="nav-icone"><${Icone} nome=${icone} tam=${24} />${avisos[rota]?.[0] > 0 && html`<b class=${`nav-conta c-${rota}`} aria-label=${avisos[rota].join(' ')}>${avisos[rota][0]}</b>`}</span><span>${nome}</span></a>`;
+  const vez = LATERAL.findIndex(([rota]) => rota === marcado);
+  const aba = vez < 0 && DE_MAIS.has(marcado) ? LATERAL.length - 1 : vez; // onde a barra para
   const recusado = fila.find((f) => f.recusado);
   return html`<div class="app">
     <a class="pular" href="#conteudo" onClick=${(e) => { e.preventDefault(); document.getElementById('conteudo').focus(); }}>Ir para o conteúdo</a>
-    <nav class="lateral" aria-label="Menu"><a class="marca" href="#/inicio"><${Marca} />MinhaConta</a>${LATERAL.map((g, i) => html`<div key=${i}>${g.map((x) => link(x, marcado))}</div>`)}</nav>
+    <nav class="lateral" aria-label="Menu">
+      <${Perfil} usuario=${d.usuario} />
+      <div class="lateral-itens"><span class=${`aba ${aba < 0 ? 'fora' : ''}`} style=${{ '--vez': Math.max(aba, 0) }} />${LATERAL.map((x) => link(x, LATERAL[aba]?.[0]))}</div>
+      <${Calendario} />
+    </nav>
     <main id="conteudo" tabindex="-1">
       ${TESTE ? html`<p class="faixa">Versão de teste, só neste navegador. <a href="#/conta">Recomeçar</a></p>`
         : d.usuario.demo && html`<p class="faixa">Conta de exemplo, com dados inventados. <a href="#/conta">Sair</a></p>`}

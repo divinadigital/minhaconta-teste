@@ -7,6 +7,7 @@ import { aceita } from '../dominio.js';
 import { mensagemDoDia } from '../lembretes.js';
 import { api, avisar, lancar, recarregar, usarDados } from '../loja.js';
 import { TESTE } from '../servidor.js';
+import { reduzir } from '../foto.js';
 
 // A conversa continua de onde parou se a pessoa sair da tela e voltar. Some ao fechar o app.
 let guardada = { dono: null, falas: [], estado: null };
@@ -150,16 +151,3 @@ function exemploDe(d) {
 }
 const escapar = (t) => t.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
 const desenharAgenda = (e) => `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="440" height="${150 + e.linhas.length * 44}" font-family="Segoe Print, Bradley Hand, Comic Sans MS, cursive" fill="#0a2342"><rect width="100%" height="100%" fill="#fffdf4"/><path d="M36 0V600" stroke="#e8a0aa" stroke-width="2"/>${[0, 1, 2, 3, 4, 5].map((i) => `<path d="M0 ${88 + i * 44}H440" stroke="#c9d8ec"/>`).join('')}<text x="50" y="52" font-size="24">${escapar(e.titulo)}, hoje</text>${e.linhas.map((l, i) => `<text x="50" y="${120 + i * 44}" font-size="17">${escapar(l)}</text>`).join('')}</svg>`)}`;
-
-/** Foto menor que o limite do servidor, sem perder a leitura das letras. */
-async function reduzir(arquivo) {
-  const imagem = await createImageBitmap(arquivo);
-  for (const [lado, qualidade] of [[1600, 0.8], [1280, 0.7], [1000, 0.6]]) {
-    const k = Math.min(1, lado / Math.max(imagem.width, imagem.height));
-    const tela = Object.assign(document.createElement('canvas'), { width: Math.round(imagem.width * k), height: Math.round(imagem.height * k) });
-    tela.getContext('2d').drawImage(imagem, 0, 0, tela.width, tela.height);
-    const saida = tela.toDataURL('image/jpeg', qualidade);
-    if (saida.length < 950e3) return saida;
-  }
-  throw new Error('grande demais');
-}

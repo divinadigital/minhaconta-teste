@@ -3,7 +3,13 @@ import { baixar, Botao, BotaoIcone, Cabeca, Campo, CampoDinheiro, confirmar, Err
 import { competenciaDe, contar, dataCurta, dataLonga, dinheiroParaCampo, gerarCSV, mesLongo, real, TIPOS } from '../dominio.js';
 import { avisar, gravar, tentar, usarDados } from '../loja.js';
 
-const TURNOS = { manha: 'Manhã', tarde: 'Tarde', noite: 'Noite' };
+export const TURNOS = { manha: 'Manhã', tarde: 'Tarde', noite: 'Noite' };
+
+export async function apagarAnotacao(d, l) {
+  if (await confirmar({ titulo: 'Apagar esta anotação?', acao: 'Apagar', perigo: true, texto: `${l.qtd} ${d.nomes.procedimento(l.procedimentoId)}, ${d.nomes.convenio(l.convenioId)}, dia ${dataLonga(l.data)}. O valor sai dos seus totais e não dá para recuperar.` })) {
+    await tentar(async () => { await gravar('DELETE', `lancamentos/${l.id}`); avisar('Apagado.'); });
+  }
+}
 
 export function Lancamentos() {
   const d = usarDados();
@@ -22,11 +28,6 @@ export function Lancamentos() {
       lista.map((l) => [dataLonga(l.data), d.nomes.unidade(l.unidadeId), d.nomes.local(l.localId), d.nomes.convenio(l.convenioId), d.nomes.procedimento(l.procedimentoId), TIPOS[d.mapas.procedimentos.get(l.procedimentoId)?.tipo]?.nome,
         l.qtd, dinheiroParaCampo(l.valorUnit), dinheiroParaCampo(l.qtd * l.valorUnit), TURNOS[l.turno] ?? '', l.referencia, l.observacao])));
   }
-  async function apagar(l) {
-    if (await confirmar({ titulo: 'Apagar esta anotação?', acao: 'Apagar', perigo: true, texto: `${l.qtd} ${d.nomes.procedimento(l.procedimentoId)}, ${d.nomes.convenio(l.convenioId)}, dia ${dataLonga(l.data)}. O valor sai dos seus totais e não dá para recuperar.` })) {
-      await tentar(async () => { await gravar('DELETE', `lancamentos/${l.id}`); avisar('Apagado.'); });
-    }
-  }
 
   return html`<div>
     <${Cabeca} titulo="Tudo que anotei" texto=${`${contar(qtd, 'atendimento', 'atendimentos')} somando ${real(total)}.`}>
@@ -44,13 +45,13 @@ export function Lancamentos() {
         <td data-t="Dia">${dataCurta(l.data)}</td><td data-t="Unidade">${d.nomes.unidade(l.unidadeId)}<small>${d.nomes.local(l.localId)}</small></td><td data-t="Convênio">${d.nomes.convenio(l.convenioId)}</td>
         <td data-t="Procedimento">${d.nomes.procedimento(l.procedimentoId)}${(l.referencia || l.observacao) && html`<small>${[l.referencia, l.observacao].filter(Boolean).join('. ')}</small>`}</td>
         <td>${l.qtd}</td><td>${real(l.valorUnit)}</td><td><strong>${real(l.qtd * l.valorUnit)}</strong></td>
-        <td class="acoes">${l.pendente ? html`<small>Aguardando internet</small>` : html`<${BotaoIcone} nome="pencil-simple" rotulo="Editar" onClick=${() => setEditando(l)} /><${BotaoIcone} nome="trash" rotulo="Apagar" onClick=${() => apagar(l)} />`}</td></tr>`)}</tbody></table></div>
+        <td class="acoes">${l.pendente ? html`<small>Aguardando internet</small>` : html`<${BotaoIcone} nome="pencil-simple" rotulo="Editar" onClick=${() => setEditando(l)} /><${BotaoIcone} nome="trash" rotulo="Apagar" onClick=${() => apagarAnotacao(d, l)} />`}</td></tr>`)}</tbody></table></div>
     ${lista.length > quantos && html`<${Botao} estilo="secundario" class="largo" onClick=${() => setQuantos(quantos + 80)}>Mostrar mais<//>`}`}
     ${editando && html`<${Editar} l=${editando} d=${d} aoFechar=${() => setEditando(null)} />`}
   </div>`;
 }
 
-function Editar({ l, d, aoFechar }) {
+export function Editar({ l, d, aoFechar }) {
   const form = usarFormulario({ ...l, qtd: String(l.qtd) });
   const { f, setF, campo } = form;
   const unidade = d.mapas.unidades.get(f.unidadeId);

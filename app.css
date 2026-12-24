@@ -48,12 +48,13 @@
   --fundo-perdido: #edf0f5;
 
   --sombra: 0 12px 40px rgb(10 35 66 / .22);
-  --menu: 15.5rem;
+  --menu: 16.5rem;
+  --menu-fundo: #0a2342; --menu-topo: #14407a;
 }
 :root[data-tema='escuro'] {
   color-scheme: dark;
   --papel: #07142a; --papel-2: #1b3056; --folha: #0f2140; --campo: #172c50; --tinta: #e8eef8; --tinta-2: #a5b5ce; --linha: #223a60; --eixo: #47608a;
-  --fundo-menu: #0b1c38; --painel: #17376b; --no-painel-2: #bccbe3;
+  --fundo-menu: #0b1c38; --menu-fundo: #12305c; --menu-topo: #1c4583; --painel: #17376b; --no-painel-2: #bccbe3;
   --caneta: #8fb9ff; --caneta-forte: #b5d1ff; --caneta-clara: #1d3863; --sobre-caneta: #07142a; --contorno: #7b8fb0;
   --recebido: #2f6de0; --a-receber: #4aa0c9; --atrasado: #dd8420; --faltando: #cf3350; --perdido: #7486a3;
   --texto-recebido: #aecbff; --texto-a-receber: #a5d3f3; --texto-atrasado: #ffb877; --texto-faltando: #ff9fae;
@@ -64,7 +65,7 @@
   :root:not([data-tema]) {
     color-scheme: dark;
     --papel: #07142a; --papel-2: #1b3056; --folha: #0f2140; --campo: #172c50; --tinta: #e8eef8; --tinta-2: #a5b5ce; --linha: #223a60; --eixo: #47608a;
-    --fundo-menu: #0b1c38; --painel: #17376b; --no-painel-2: #bccbe3;
+    --fundo-menu: #0b1c38; --menu-fundo: #12305c; --menu-topo: #1c4583; --painel: #17376b; --no-painel-2: #bccbe3;
     --caneta: #8fb9ff; --caneta-forte: #b5d1ff; --caneta-clara: #1d3863; --sobre-caneta: #07142a; --contorno: #7b8fb0;
     --recebido: #2f6de0; --a-receber: #4aa0c9; --atrasado: #dd8420; --faltando: #cf3350; --perdido: #7486a3;
     --texto-recebido: #aecbff; --texto-a-receber: #a5d3f3; --texto-atrasado: #ffb877; --texto-faltando: #ff9fae;
@@ -103,6 +104,47 @@ main:focus { outline: none; }
 
 .app main { padding: 20px 16px calc(128px + env(safe-area-inset-bottom)); max-width: 760px; margin: 0 auto; }
 .lateral { display: none; }
+
+/* quem está usando: topo do menu e tela Mais do celular */
+.perfil { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 14px; align-items: center; color: inherit; text-decoration: none; line-height: 1.3; }
+.perfil strong, .perfil small { display: block; overflow: hidden; text-overflow: ellipsis; } .perfil small { white-space: nowrap; } .perfil strong { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.perfil.folha { padding: 16px; margin-bottom: 14px; }
+.retrato { position: relative; display: block; flex: none; width: 4.25rem; height: 4.25rem; border-radius: 50%; }
+.retrato img, .retrato b { display: grid; place-items: center; width: 100%; height: 100%; border-radius: 50%; object-fit: cover; }
+.retrato b { background: var(--caneta-clara); color: var(--caneta-forte); font-size: 1.5rem; font-weight: 700; }
+.retrato i { position: absolute; right: -3px; bottom: -3px; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: var(--destaque); color: var(--sobre-destaque); }
+.foto-conta { display: grid; grid-template-columns: auto 1fr; gap: 20px; align-items: center; } .foto-conta .retrato { width: 6rem; height: 6rem; } .foto-conta p { margin-bottom: 12px; color: var(--tinta-2); }
+
+/* ---------- calendário e tela do dia ---------- */
+
+.calendario { --dia: 2.5rem; }
+.cal-hoje { display: none; }
+.calendario header { display: grid; grid-template-columns: 1fr auto auto; align-items: center; padding-left: 8px; margin-bottom: 4px; }
+.calendario header button { display: grid; place-items: center; width: 2.5rem; height: 2.5rem; border-radius: 50%; color: var(--caneta); } .calendario header button:hover { background: var(--caneta-clara); }
+.cal-grade { display: grid; grid-template-columns: repeat(7, 1fr); justify-items: center; font-variant-numeric: tabular-nums; }
+.cal-grade > span { font-size: .8125rem; line-height: 1.5rem; color: var(--tinta-2); }
+.cal-grade a { position: relative; display: grid; place-items: center; width: min(var(--dia), 100%); aspect-ratio: 1; margin: 1px 0; border-radius: 50%; color: var(--tinta); font-weight: 600; text-decoration: none; }
+.cal-grade a.fez { background: var(--caneta-clara); color: var(--caneta-forte); }
+.cal-grade a.fora { font-weight: 400; color: var(--tinta-2); background: none; }
+.cal-grade a:hover { box-shadow: inset 0 0 0 2px var(--caneta); }
+.cal-grade a[aria-current='date'] { box-shadow: inset 0 0 0 2px var(--caneta); }
+.cal-grade a[aria-current='page'] { background: var(--caneta); color: var(--sobre-caneta); }
+.cal-grade a.pago::after { content: ''; position: absolute; right: 0; top: 0; width: 8px; height: 8px; border-radius: 50%; background: var(--recebido); box-shadow: 0 0 0 2px var(--folha); }
+.cal-legenda { display: flex; gap: 18px; padding: 8px 8px 0; font-size: .875rem; color: var(--tinta-2); } .cal-legenda span { display: flex; align-items: center; gap: 7px; }
+.cal-legenda i { width: 14px; height: 14px; border-radius: 50%; background: var(--caneta-clara); box-shadow: inset 0 0 0 1px var(--a-receber); } .cal-legenda i.pago { width: 9px; height: 9px; background: var(--recebido); box-shadow: none; }
+
+.dia .vazio { padding-top: 20px; }
+.dia-topo { display: grid; grid-template-columns: auto 1fr auto; gap: 4px 6px; align-items: center; margin-bottom: 18px; text-align: center; }
+.dia-topo h1 { font-size: 1.375rem; } .dia-topo p { color: var(--tinta-2); margin-top: 4px; } .dia-topo .botao-icone { background: var(--folha); } .dia-topo .botao { grid-column: 1 / -1; margin-top: 10px; }
+.dia article > header { display: flex; gap: 10px; align-items: flex-start; margin-bottom: 6px; } .dia article > header .icone { color: var(--caneta); } .dia article h2 { flex: 1; min-width: 0; } .dia article h2 small { display: block; font-weight: 400; }
+.dia article > header strong { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.anotados li { display: grid; grid-template-columns: 2.5rem minmax(0, 1fr) auto; gap: 2px 12px; align-items: center; padding: 12px 0; border-top: 1px solid var(--linha); }
+.anotados li > b { display: grid; place-items: center; min-width: 2.5rem; height: 2.5rem; padding: 0 6px; border-radius: 12px; background: var(--caneta-clara); color: var(--caneta-forte); font-size: 1.125rem; }
+.anotados strong, .anotados small { display: block; line-height: 1.35; } .anotado-valor { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.anotado-acoes { grid-column: 2 / -1; display: flex; justify-content: flex-end; margin: -4px -10px -8px 0; }
+.dia-dinheiro a { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 12px; align-items: start; padding: 12px 0; border-top: 1px solid var(--linha); color: inherit; text-decoration: none; } .dia-dinheiro a:hover strong { text-decoration: underline; text-underline-offset: 3px; }
+.dia-dinheiro strong, .dia-dinheiro small { display: block; line-height: 1.35; } .dia-dinheiro b { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.dia-dinheiro .p-recebido .icone { color: var(--recebido); } .dia-dinheiro .p-aReceber .icone, .dia-dinheiro .p-perdido .icone { color: var(--tinta-2); } .dia-dinheiro .p-faltando .icone { color: var(--texto-faltando); }
 .inferior { position: fixed; inset: auto 0 0; z-index: 5; display: grid; grid-template-columns: repeat(5, 1fr); background: var(--folha); border-top: 1px solid var(--linha); padding: 8px 4px calc(8px + env(safe-area-inset-bottom)); }
 .inferior a { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 3px; padding: 4px 0; min-height: 54px; font-size: .875rem; line-height: 1.2; color: var(--tinta-2); text-decoration: none; border-radius: 8px; }
 .inferior a[aria-current] { color: var(--caneta); font-weight: 700; }
@@ -574,13 +616,39 @@ button.fatia:hover { filter: brightness(1.08); }
   html { font-size: 106.25%; } html[data-letra='grande'] { font-size: 118.75%; } html[data-letra='maior'] { font-size: 131.25%; }
   .app { display: grid; grid-template-columns: var(--menu) minmax(0, 1fr); min-height: 100dvh; }
   .inferior { display: none; }
-  .lateral { display: block; position: sticky; top: 0; height: 100dvh; padding: 24px 14px; overflow-y: auto; background: var(--fundo-menu); }
-  .lateral .marca { padding: 0 12px 20px; color: #fff; }
-  .lateral div + div { margin-top: 16px; padding-top: 16px; border-top: 1px solid rgb(255 255 255 / .16); }
-  .lateral div a { display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 8px 12px; border-radius: 8px; color: var(--no-painel-2); text-decoration: none; font-weight: 600; }
-  .lateral .nav-icone { position: static; } .lateral div a { position: relative; } .lateral .nav-conta { top: 12px; left: auto; right: 12px; }
-  .lateral div a:hover { background: rgb(255 255 255 / .08); color: #fff; } .lateral div a[aria-current] { background: rgb(255 255 255 / .13); color: #fff; } .lateral a[aria-current] .icone { color: var(--destaque); }
-  .lateral :focus-visible { outline-color: var(--destaque); }
+  .so-celular { display: none !important; } .dia.so-um { max-width: 780px; }
+  /* As alturas dependem do tamanho da letra, por isso o menu se mede em rem. */
+  .lateral { display: flex; flex-direction: column; position: sticky; top: 12px; height: calc(100dvh - 24px); margin: 12px 0 12px 12px; border-radius: 28px; overflow: hidden auto; scrollbar-width: none; background: var(--menu-fundo); container: menu / size; }
+  .lateral > * { flex: none; }
+  .lateral :focus-visible { outline-color: var(--destaque); outline-offset: -3px; }
+  .lateral .perfil { grid-template-columns: minmax(0, 1fr); justify-items: center; gap: 10px; padding: 20px 14px 16px; background: var(--menu-topo); color: #fff; text-align: center; }
+  .lateral .perfil > span:last-child { width: 100%; } .lateral .perfil small { color: #d5e1f3; } .lateral .perfil:hover strong { text-decoration: underline; text-underline-offset: 3px; }
+  .lateral .retrato { width: 4.75rem; height: 4.75rem; box-shadow: 0 0 0 3px var(--menu-topo), 0 0 0 6px var(--destaque); }
+
+  /* A barra tem a cor da tela ao lado e desliza até o item escolhido. */
+  .lateral-itens { --item: 2.4375rem; position: relative; padding: 22px 0 12px; }
+  .lateral-itens a { position: relative; display: flex; align-items: center; gap: 12px; height: var(--item); margin-left: 12px; padding: 0 16px; border-radius: 99px 0 0 99px; color: var(--no-painel-2); font-weight: 600; text-decoration: none; white-space: nowrap; transition: color .2s; }
+  .lateral-itens a:hover { color: #fff; } .lateral-itens .lancar-nav .icone { color: var(--destaque); }
+  .lateral-itens a[aria-current] { color: var(--tinta); transition-delay: .12s; } .lateral-itens a[aria-current] .icone { color: var(--caneta); } .lateral-itens a[aria-current]:focus-visible { outline-color: var(--caneta); }
+  .lateral .nav-icone { position: static; } .lateral .nav-conta { top: calc(50% - 10px); left: auto; right: 14px; }
+  .aba { position: absolute; top: 22px; left: 12px; right: 0; height: var(--item); border-radius: 99px 0 0 99px; background: var(--papel); transform: translateY(calc(var(--vez) * 100%)); transition: transform .5s cubic-bezier(.3, 1.18, .4, 1), opacity .2s; }
+  .aba::before, .aba::after { content: ''; position: absolute; right: 0; width: 20px; height: 20px; background: radial-gradient(circle at 0 0, transparent 19.5px, var(--papel) 20px); }
+  .aba::before { bottom: calc(100% - 1px); } .aba::after { top: calc(100% - 1px); transform: scaleY(-1); }
+  .aba.fora { opacity: 0; }
+
+  .lateral .calendario { --dia: 1.8125rem; margin: auto 12px 12px; padding: 12px 10px 10px; border-radius: 20px; background: var(--folha); color: var(--tinta); }
+  .lateral .cal-hoje { display: block; padding: 0 8px 4px; color: var(--tinta); font-size: 1.0625rem; font-weight: 700; line-height: 1.3; text-decoration: none; } .lateral .cal-hoje:hover { text-decoration: underline; text-underline-offset: 3px; }
+  .lateral .calendario header { margin: 0; font-size: .9375rem; } .lateral .calendario header button { width: 2rem; height: 2rem; } .lateral .calendario :focus-visible { outline-color: var(--caneta); outline-offset: 1px; }
+  .lateral .cal-grade a { font-size: .875rem; margin: 0; } .lateral .cal-grade a.pago::after { width: 7px; height: 7px; } .lateral .cal-legenda { padding-top: 6px; font-size: .8125rem; }
+  @media (max-height: 700px) { .lateral { top: 8px; height: calc(100dvh - 16px); margin-block: 8px; border-radius: 24px; } }
+  @container menu (max-height: 53.4rem) {
+    .lateral .perfil { grid-template-columns: auto minmax(0, 1fr); gap: 14px; padding: 16px; text-align: left; } .lateral .retrato { width: 3.25rem; height: 3.25rem; } .lateral .retrato b { font-size: 1.125rem; } .lateral .retrato i { width: 22px; height: 22px; }
+  }
+  @container menu (max-height: 47rem) {
+    .lateral .perfil { padding: 10px 14px; } .perfil-email, .lateral .cal-hoje, .lateral .cal-legenda { display: none; }
+    .lateral-itens { --item: 2.125rem; padding: 14px 0 10px; } .aba { top: 14px; }
+    .lateral .calendario { --dia: 1.4375rem; margin: auto 8px 8px; padding: 6px 8px; } .lateral .cal-grade > span { line-height: 1.125rem; font-size: .75rem; }
+  }
   .app main { max-width: 1280px; width: 100%; padding: 28px 36px 56px 32px; margin: 0; }
   .aviso-area { left: var(--menu); }
   .placar { padding: 24px 32px; gap: 32px; }
@@ -602,6 +670,9 @@ button.fatia:hover { filter: brightness(1.08); }
   .dias { grid-template-columns: auto 190px; justify-content: start; }
   .lancar .bloco { margin-bottom: 16px; padding: 24px; } .lancar .canhoto { position: sticky; inset: auto 0 20px; padding: 14px 24px; margin-top: 24px; border-radius: 0 0 18px 18px; }
   .bloco { padding: 24px; } .formulario { max-width: 780px; }
+  .dia-topo { grid-template-columns: auto auto 1fr auto; gap: 16px; text-align: left; } .dia-topo > div { grid-column: 3; grid-row: 1; } .dia-topo > .botao-icone { grid-row: 1; } .dia-topo h1 { font-size: 1.6875rem; } .dia-topo .botao { grid-column: 4; margin: 0; }
+  .dia-corpo { display: grid; grid-template-columns: minmax(0, 7fr) minmax(280px, 5fr); gap: 24px; align-items: start; } .dia-corpo > :only-child { grid-column: 1 / -1; }
+  .anotados li { grid-template-columns: 2.5rem minmax(0, 1fr) auto auto; } .anotado-acoes { grid-column: 4; margin: 0 -10px 0 0; }
   .entrada { grid-template-columns: 1fr 420px; gap: 72px; align-items: center; align-content: stretch; padding: 40px 32px; } .entrada-form { padding: 28px; align-self: center; } .exemplo { padding: 22px; }
 }
 

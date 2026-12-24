@@ -88,6 +88,12 @@ export const mesCurto = (c) => MESES[Number(c.slice(5, 7)) - 1].slice(0, 3);
 export const mesLongo = (c) => `${MESES[Number(c.slice(5, 7)) - 1]} de ${c.slice(0, 4)}`;
 export const dataCurta = (iso) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
 export const dataLonga = (iso) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}`;
+const DIAS = ['domingo','segunda-feira','terça-feira','quarta-feira','quinta-feira','sexta-feira','sábado'];
+export const diaDaSemana = (iso) => new Date(utc(iso)).getUTCDay();
+/** "quinta-feira, 24 de dezembro". O ano só aparece quando é outro. */
+export const diaPorExtenso = (iso, hoje = iso) => `${DIAS[diaDaSemana(iso)]}, ${iso.endsWith('-01') ? '1º' : Number(iso.slice(8))} de ${MESES[Number(iso.slice(5, 7)) - 1]}${iso.slice(0, 4) === hoje.slice(0, 4) ? '' : ` de ${iso.slice(0, 4)}`}`;
+/** Devolve a data quando ela existe no calendário; senão, null. */
+export const diaValido = (t) => (/^20\d\d-\d\d-\d\d$/.test(t ?? '') && !Number.isNaN(utc(t)) && somarDias(t, 0) === t ? t : null);
 export const contar = (n, um, varios) => `${n.toLocaleString('pt-BR')} ${n === 1 ? um : varios}`;
 
 /** "1.234,56", "1234,5", "R$ 90" ou "90.50" viram centavos. Texto inválido vira null. */
@@ -205,6 +211,35 @@ export function motivoProvavel(repasse) {
   if (repasse.porTotal) return 'sem_detalhe';
   const comFalta = repasse.itens.filter((i) => i.faltou > 0);
   return comFalta.some((i) => i.qtdPaga < i.qtd) ? 'quantidade' : 'valor';
+}
+
+/* ---------- calendário ---------- */
+
+/** O que aconteceu com o dinheiro naquele dia: caiu, foi cobrado, era o combinado ou é o último dia para cobrar. */
+export function pagamentosDoDia(repasses, dia) {
+  const saida = [];
+  for (const repasse of repasses) {
+    const reg = repasse.registro;
+    if (repasse.situacao === 'faltando' && !repasse.cobrado && repasse.limiteContestacao === dia) saida.push({ tipo: 'prazo', repasse });
+    if (reg?.recebidoEm === dia) saida.push({ tipo: 'caiu', repasse });
+    if (!reg?.recebidoEm && repasse.previsto > 0 && repasse.vencimento === dia) saida.push({ tipo: 'esperado', repasse });
+    if (reg?.contestadoEm === dia) saida.push({ tipo: 'cobrou', repasse });
+    const valor = (reg?.eventos ?? []).filter((e) => e.tipo === 'recuperar' && e.quando === dia).reduce((s, e) => s + e.valor, 0);
+    if (valor) saida.push({ tipo: 'recuperou', repasse, valor });
+  }
+  return saida;
+}
+/** Para pintar o calendário: quantos atendimentos e se há pagamento em cada dia. */
+export function marcasDosDias(lancamentos, repasses) {
+  const dias = new Map();
+  const em = (dia) => { if (!dias.has(dia)) dias.set(dia, { qtd: 0, dinheiro: false }); return dias.get(dia); };
+  for (const l of lancamentos) em(l.data).qtd += l.qtd;
+  for (const r of repasses) {
+    const reg = r.registro;
+    const datas = [reg?.recebidoEm, reg?.contestadoEm, r.vencimento, r.limiteContestacao, ...(reg?.eventos ?? []).map((e) => e.quando)];
+    for (const dia of new Set(datas)) if (dia && pagamentosDoDia([r], dia).length) em(dia).dinheiro = true;
+  }
+  return dias;
 }
 
 /* ---------- somas para os gráficos ---------- */

@@ -61,6 +61,12 @@ export const lerLancamento = (l) => ({
 });
 export const lerCampos = (novos, antes) => Object.fromEntries(CAMPOS.map((c) => [c, Boolean(novos?.[c] ?? antes[c])]));
 export const lerLembretes = (novos, antes) => Object.fromEntries(Object.keys(LEMBRETES_PADRAO).map((c) => [c, c === 'hora' ? inteiro(novos?.hora ?? antes.hora, 'hora do lembrete', { max: 23 }) : Boolean(novos?.[c] ?? antes[c])]));
+/** Retrato do médico: JPEG pequeno, já cortado no aparelho. Vazio tira a foto. */
+export function lerFoto(v) {
+  if (v === '') return '';
+  if (typeof v !== 'string' || v.length > 80e3 || !/^data:image\/jpeg;base64,\/9j\/[A-Za-z0-9+/]+={0,2}$/.test(v)) recusar('Não consegui guardar essa foto. Tente outra.');
+  return v;
+}
 export const lerLocais = (lista) => {
   if (!Array.isArray(lista) || !lista.length) recusar('Informe pelo menos uma cidade onde a unidade atende.');
   if (lista.length > 60) recusar('São locais demais de uma vez só.');

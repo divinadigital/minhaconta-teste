@@ -3,7 +3,7 @@
 // testes/navegador.test.js confere se as respostas são iguais às do servidor.
 import { montarExemplo } from './exemplo.js';
 import {
-  data, EM_USO, Erro, idDeLancamento, inteiro, lerAcao, lerCampos, lerLancamento, lerLembretes, lerLista, lerLocais, lerLocal, lerProcedimento, lerUnidade, LEMBRETES_PADRAO, mes, PROCEDIMENTOS_INICIAIS, recusar, texto,
+  data, EM_USO, Erro, idDeLancamento, inteiro, lerAcao, lerCampos, lerFoto, lerLancamento, lerLembretes, lerLista, lerLocais, lerLocal, lerProcedimento, lerUnidade, LEMBRETES_PADRAO, mes, PROCEDIMENTOS_INICIAIS, recusar, texto,
 } from './regras.js';
 
 export const TESTE = true;
@@ -58,11 +58,12 @@ const lembretesDe = (d) => ({ ...LEMBRETES_PADRAO, ...d.usuario.lembretes });
 
 // Cada rota recebe os dados (d) e muda o que precisar. Se recusar no meio, nada é gravado.
 const rotas = {
-  'GET dados': ({ d }) => ({ ...d, usuario: { ...d.usuario, lembretes: lembretesDe(d) }, convenios: [...d.convenios].sort((a, b) => comparar(minusculas(a.nome), minusculas(b.nome))), lancamentos: [...d.lancamentos].sort((a, b) => comparar(a.data, b.data)) }),
+  'GET dados': ({ d }) => ({ ...d, usuario: { ...d.usuario, foto: d.usuario.foto ?? '', lembretes: lembretesDe(d) }, convenios: [...d.convenios].sort((a, b) => comparar(minusculas(a.nome), minusculas(b.nome))), lancamentos: [...d.lancamentos].sort((a, b) => comparar(a.data, b.data)) }),
   'PUT conta': ({ d, corpo }) => {
     const campos = lerCampos(corpo.campos, d.usuario.campos);
     Object.assign(d.usuario, { nome: texto(corpo.nome ?? d.usuario.nome, 'nome'), especialidade: texto(corpo.especialidade ?? d.usuario.especialidade, 'especialidade', { obrigatorio: false }), campos });
   },
+  'PUT foto': ({ d, corpo }) => { d.usuario.foto = lerFoto(corpo.foto); },
   'PUT lembretes': ({ d, corpo }) => { d.usuario.lembretes = lerLembretes(corpo, lembretesDe(d)); },
 
   'POST convenios': ({ d, corpo }) => {

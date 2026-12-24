@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from '../../vendor/hooks.js';
-import { Botao, Campo, CampoDinheiro, Contador, html, Icone, ir, Janela, Segmentos, Vazio } from '../ui.js';
-import { aceita, contar, dataCurta, dataLonga, real, somarDias, valorCombinado } from '../dominio.js';
+import { Botao, Campo, CampoDinheiro, Contador, html, Icone, ir, Janela, Segmentos, usarRota, Vazio } from '../ui.js';
+import { aceita, contar, dataCurta, dataLonga, diaValido, real, somarDias, valorCombinado } from '../dominio.js';
 import { api, avisar, gravar, lancar, memoria, recarregar, tentar, usarDados } from '../loja.js';
 
 const chaveLinha = (convenioId, procedimentoId) => `${convenioId}|${procedimentoId}`;
@@ -8,7 +8,14 @@ const chaveLinha = (convenioId, procedimentoId) => `${convenioId}|${procedimento
 export function Lancar() {
   const d = usarDados();
   const opcoes = useMemo(() => d.unidades.filter((u) => u.ativo).flatMap((u) => u.locais.filter((l) => l.ativo).map((l) => ({ unidade: u, local: l }))), [d.unidades]);
-  const [r, setR] = useState(() => memoria.ler('mc.rascunho', null) ?? { data: d.hoje, localId: memoria.ler('mc.local', null), linhas: {}, turno: '', observacao: '' });
+  const { busca } = usarRota();
+  const [guardado] = useState(() => memoria.ler('mc.rascunho', null));
+  const pedido = diaValido(busca.dia) && busca.dia <= d.hoje ? busca.dia : null; // veio do calendário
+  const outroRascunho = pedido && guardado && guardado.data !== pedido;
+  const [r, setR] = useState(() => (guardado && !outroRascunho ? guardado : { data: pedido ?? d.hoje, localId: memoria.ler('mc.local', null), linhas: {}, turno: '', observacao: '' }));
+  useEffect(() => {
+    if (outroRascunho) avisar(`Você tinha contado atendimentos do dia ${dataCurta(guardado.data)} sem anotar.`, { acao: { nome: 'Voltar a eles', fazer: () => setR(guardado) } });
+  }, []);
   const [convenioId, setConvenioId] = useState(null);
   const [escolhendo, setEscolhendo] = useState(false);
   const [todos, setTodos] = useState(false);
@@ -165,7 +172,7 @@ function DoDia({ d, data }) {
         <ul>${juntar(lugar, (l) => `${l.convenioId}|${l.procedimentoId}`).map((g) => html`<li key=${g[0].id}>
           <span>${g.reduce((s, l) => s + l.qtd, 0)} ${d.nomes.procedimento(g[0].procedimentoId)}<small>${d.nomes.convenio(g[0].convenioId)}</small></span><b>${real(soma(g))}</b></li>`)}</ul>
       </section>`)}
-      <a class="mais" href="#/lancamentos">Corrigir algo que anotei</a>`}
+      <a class="mais" href=${`#/dia/${data}`}>Corrigir algo que anotei</a>`}
   </aside>`;
 }
 

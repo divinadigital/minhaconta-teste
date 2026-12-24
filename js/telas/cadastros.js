@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from '../../vendor/hooks.js';
 import { Botao, BotaoIcone, Cabeca, Campo, CampoDinheiro, confirmar, ErroForm, html, Icone, Interruptor, ir, Janela, Segmentos, usarComputador, usarFormulario, usarRota, Vazio } from '../ui.js';
 import { aceita, contar, real, semAcento, TIPOS, UFS } from '../dominio.js';
 import { avisar, carregarCatalogo, gravar, gravarNaHora, tentar, usarDados } from '../loja.js';
+import { Perfil } from './menu.js';
 
 /* ---------- menu do celular ---------- */
 
@@ -17,10 +18,11 @@ export function Cadastros() {
     ['convenios', 'identification-card', 'Convênios', contar(n(d.convenios), 'ligado', 'ligados')],
     ['procedimentos', 'stethoscope', 'O que eu faço', 'Consultas, exames e procedimentos'],
     ['campos', 'sliders-horizontal', 'O que anotar', 'Ligue só o que você usa'],
-    ['conta', 'user-circle', 'Minha conta', 'Seu nome, letra maior e tema'],
+    ['conta', 'user-circle', 'Minha conta', 'Sua foto, letra maior e tema'],
+    ['dia', 'calendar-blank', 'Calendário', 'O que você fez em cada dia', 'so-celular'],
   ];
-  return html`<div><${Cabeca} titulo="Mais" />
-    <ul class="mais-opcoes">${itens.map(([rota, icone, nome, texto]) => html`<li key=${rota}><a class="folha" href=${`#/${rota}`}><${Icone} nome=${icone} tam=${30} /><strong>${nome}</strong><small>${texto}</small></a></li>`)}</ul></div>`;
+  return html`<div><${Cabeca} titulo="Mais" /><${Perfil} usuario=${d.usuario} class="folha so-celular" />
+    <ul class="mais-opcoes">${itens.map(([rota, icone, nome, texto, classe]) => html`<li key=${rota} class=${classe}><a class="folha" href=${`#/${rota}`}><${Icone} nome=${icone} tam=${30} /><strong>${nome}</strong><small>${texto}</small></a></li>`)}</ul></div>`;
 }
 
 /* ---------- convênios ---------- */

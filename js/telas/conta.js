@@ -1,7 +1,9 @@
-import { useState } from '../../vendor/hooks.js';
+import { useRef, useState } from '../../vendor/hooks.js';
 import { baixar, Botao, Cabeca, Campo, confirmar, ErroForm, html, Janela, Segmentos, usarFormulario } from '../ui.js';
 import { api, avisar, esquecer, gravar, sair, tentar, trocarLetra, trocarTema, usarDados, usarLoja } from '../loja.js';
 import { TESTE } from '../servidor.js';
+import { retrato } from '../foto.js';
+import { Retrato } from './menu.js';
 
 export function Conta() {
   const d = usarDados();
@@ -21,6 +23,7 @@ export function Conta() {
   const copiaCompleta = () => tentar(async () => baixar(`minhaconta-${d.hoje}.json`, JSON.stringify(await api('GET', 'dados'), null, 2), 'application/json'));
 
   return html`<div class="estreita"><${Cabeca} titulo="Minha conta" texto=${TESTE ? 'Versão de teste. Seus dados ficam só neste navegador.' : d.usuario.demo ? 'Conta de exemplo. Ela some sozinha em um dia.' : d.usuario.email} />
+    <${Foto} usuario=${d.usuario} />
     <section class="folha bloco"><form onSubmit=${form.enviar(async (f) => { await gravar('PUT', 'conta', { nome: f.nome, especialidade: f.especialidade }); avisar('Dados salvos.'); })}>
       <${Campo} rotulo="Nome" ajuda="Assina as mensagens de cobrança."><input required maxlength="120" ...${form.campo('nome')} /><//>
       <${Campo} rotulo="Especialidade"><input maxlength="120" ...${form.campo('especialidade')} /><//>
@@ -34,6 +37,24 @@ export function Conta() {
     ${trocando && html`<${TrocarSenha} aoFechar=${() => setTrocando(false)} />`}
     ${excluindo && html`<${Excluir} demo=${d.usuario.demo} aoFechar=${() => setExcluindo(false)} />`}
   </div>`;
+}
+
+function Foto({ usuario }) {
+  const [ocupado, setOcupado] = useState(false);
+  const arquivo = useRef();
+  const guardar = async (foto, aviso) => { setOcupado(true); await tentar(async () => { await gravar('PUT', 'foto', { foto }); avisar(aviso); }); setOcupado(false); };
+  async function escolher(e) {
+    const [a] = e.target.files;
+    e.target.value = '';
+    if (!a) return;
+    let foto;
+    try { foto = await retrato(a); } catch { return avisar('Não consegui abrir essa foto. Tente outra.', { erro: true }); }
+    await guardar(foto, 'Foto guardada.');
+  }
+  return html`<section class="folha bloco foto-conta"><${Retrato} usuario=${usuario} /><div><h2>Sua foto</h2><p>Aparece no menu. Só você vê.</p>
+    <input ref=${arquivo} type="file" accept="image/*" hidden onChange=${escolher} />
+    <${Botao} estilo="secundario" icone="camera" ocupado=${ocupado} onClick=${() => arquivo.current.click()}>${usuario.foto ? 'Trocar foto' : 'Colocar foto'}<//>
+    ${usuario.foto && html`<${Botao} estilo="fantasma" onClick=${() => guardar('', 'Foto retirada.')}>Tirar foto<//>`}</div></section>`;
 }
 
 function TrocarSenha({ aoFechar }) {
