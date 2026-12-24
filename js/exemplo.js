@@ -57,6 +57,7 @@ export function montarExemplo(hoje) {
     dados.procedimentos.push({ id: proc[k][0], nome, tipo, codigo: '', ativo: true });
   }
 
+  const gerais = new Map();
   const meses = mesesAte(competenciaDe(hoje), 8);
   for (const m of UNIDADES) {
     const unidadeId = novoId();
@@ -72,7 +73,10 @@ export function montarExemplo(hoje) {
       for (const p of c === 'direto' ? ['plantao'] : m.faz) {
         const valor = Math.round((proc[p][1] * m.fator * (1 + (ci - 1) * 0.06)) / 5) * 500;
         preco[`${c}|${p}`] = valor;
-        dados.valores.push({ unidadeId, localId: null, convenioId: conv[c][0], procedimentoId: proc[p][0], valor });
+        // o primeiro lugar dá o valor do convênio; os outros só guardam o que for diferente
+        const geral = gerais.get(`${c}|${p}`);
+        if (geral == null) gerais.set(`${c}|${p}`, valor);
+        if (geral !== valor) dados.valores.push({ unidadeId: geral == null ? null : unidadeId, localId: null, convenioId: conv[c][0], procedimentoId: proc[p][0], valor });
       }
     });
 

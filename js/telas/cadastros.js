@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from '../../vendor/hooks.js';
 import { Bolao, Botao, BotaoIcone, Cabeca, Campo, CampoDinheiro, confirmar, ErroForm, html, Icone, Interruptor, ir, Janela, Segmentos, usarComputador, usarFormulario, usarRota, Vazio } from '../ui.js';
-import { aceita, contar, real, semAcento, TIPOS, UFS } from '../dominio.js';
+import { aceita, contar, dinheiroParaCampo, real, semAcento, TIPOS, UFS, valorCombinado } from '../dominio.js';
 import { avisar, carregarCatalogo, gravar, gravarNaHora, tentar, usarDados } from '../loja.js';
 import { Perfil } from './menu.js';
 
@@ -15,7 +15,7 @@ export function Cadastros() {
     ['numeros', 'chart-bar', 'Meus números', 'Gráficos e comparações'],
     ['lancamentos', 'notebook', 'Tudo que anotei', contar(d.lancamentos.length, 'registro', 'registros')],
     ['unidades', 'buildings', 'Onde eu atendo', contar(n(d.unidades), 'lugar', 'lugares')],
-    ['convenios', 'identification-card', 'Convênios', contar(n(d.convenios), 'ligado', 'ligados')],
+    ['convenios', 'identification-card', 'Convênios', `${contar(n(d.convenios), 'ligado', 'ligados')}, com os valores`],
     ['procedimentos', 'stethoscope', 'O que eu faço', 'Consultas, exames e procedimentos'],
     ['campos', 'sliders-horizontal', 'O que anotar', 'Ligue só o que você usa'],
     ['conta', 'user-circle', 'Minha conta', 'Sua foto, letra maior e tema'],
@@ -53,19 +53,22 @@ export function Convenios() {
   // Sem busca, os que quase todo médico atende vêm antes das centenas de operadoras menores.
   const conhecido = (c) => c.proprio || c.id.startsWith('cat-');
   const grupos = (termos.length ? [['Outros convênios', outros]] : [['Mais conhecidos', outros.filter(conhecido)], ['Restante da lista da ANS', outros.filter((c) => !conhecido(c))]]).filter(([, itens]) => itens.length);
+  const comValor = new Map(); // convênio: o que já tem valor nele
+  for (const v of d.valores) comValor.set(v.convenioId, (comValor.get(v.convenioId) ?? new Set()).add(v.procedimentoId));
   const existe = lista.some((c) => semAcento(c.nome) === semAcento(busca.trim()));
 
   const trocar = (c, ativo) => {
     const jaTem = d.convenios.some((x) => x.id === c.id);
     return gravarNaHora((x) => ({ ...x, convenios: jaTem ? x.convenios.map((y) => (y.id === c.id ? { ...y, ativo } : y)) : [...x.convenios, { id: c.id, nome: c.nome, modalidade: c.modalidade, proprio: false, ativo }] }), 'PUT', `convenios/${c.id}/ativo`, { ativo });
   };
-  const adicionar = (nome) => tentar(async () => { await gravar('POST', 'convenios', { nome }); setBusca(''); avisar(`${nome} cadastrado e ligado.`); });
+  const adicionar = (nome) => tentar(async () => { const { id } = await gravar('POST', 'convenios', { nome }); avisar(`${nome} cadastrado. Agora coloque os valores.`); ir(`convenios/${id}`); });
 
   const linha = (c) => html`<li key=${c.id}><${Interruptor} ligado=${c.ativo} rotulo=${c.nome} ajuda=${[c.modalidade, c.registroAns && `ANS ${c.registroAns}`, c.uf].filter(Boolean).join(', ')} aoMudar=${(v) => trocar(c, v)} />
-    ${c.proprio && html`<${BotaoIcone} nome="pencil-simple" rotulo=${`Editar ${c.nome}`} onClick=${() => setEditando(c)} />`}</li>`;
+    ${c.ativo ? html`<a class="ver-valores" href=${`#/convenios/${c.id}`}>${comValor.has(c.id) ? contar(comValor.get(c.id).size, 'valor', 'valores') : 'Colocar valores'}<span class="so-leitor"> de ${c.nome}</span><${Icone} nome="caret-right" tam=${14} /></a>`
+      : c.proprio && html`<${BotaoIcone} nome="pencil-simple" rotulo=${`Editar ${c.nome}`} onClick=${() => setEditando(c)} />`}</li>`;
 
   return html`<div>
-    <${Cabeca} titulo="Convênios" texto="Ligue os que você atende. Os desligados somem da tela Atendi, mas o histórico continua.">
+    <${Cabeca} titulo="Convênios" texto="Ligue os que você atende e diga quanto cada um paga. Os desligados somem da tela Atendi, mas o histórico continua.">
       <${Botao} icone="plus" onClick=${() => setEditando({ nome: '' })}>Cadastrar convênio<//><//>
     <div class="busca"><${Icone} nome="magnifying-glass" /><input type="search" placeholder="Buscar pelo nome ou registro ANS" aria-label="Buscar convênio" value=${busca} onInput=${(e) => { setBusca(e.target.value); }} /></div>
     ${tipos.length > 1 && html`<div class="fichas rolante" role="group" aria-label="Tipo de convênio"><button type="button" aria-pressed=${String(!tipo)} onClick=${() => setTipo('')}>Todos</button>${tipos.map((t) => html`<button type="button" key=${t} aria-pressed=${String(t === tipo)} onClick=${() => { setTipo(t === tipo ? '' : t); }}>${t}</button>`)}<${Bolao} /></div>`}
@@ -88,11 +91,12 @@ function GrupoConvenios({ titulo, itens, linha }) {
 
 function EditarConvenio({ c, aoFechar }) {
   const form = usarFormulario({ nome: c.nome });
-  const excluir = () => tentar(async () => { await gravar('DELETE', `convenios/${c.id}`); avisar('Convênio excluído.'); aoFechar(); });
+  const excluir = () => tentar(async () => { await gravar('DELETE', `convenios/${c.id}`); avisar('Convênio excluído.'); aoFechar(); ir('convenios'); });
   return html`<${Janela} titulo=${c.id ? 'Editar convênio' : 'Cadastrar convênio'} aoFechar=${aoFechar}><form onSubmit=${form.enviar(async (f) => {
-    await gravar(c.id ? 'PUT' : 'POST', c.id ? `convenios/${c.id}` : 'convenios', f);
-    avisar(c.id ? 'Nome corrigido.' : `${f.nome.trim()} cadastrado e ligado.`);
+    const r = await gravar(c.id ? 'PUT' : 'POST', c.id ? `convenios/${c.id}` : 'convenios', f);
+    avisar(c.id ? 'Nome corrigido.' : `${f.nome.trim()} cadastrado. Agora coloque os valores.`);
     aoFechar();
+    if (!c.id) ir(`convenios/${r.id}`);
   })}>
     <${Campo} rotulo="Nome do convênio" ajuda="Só você vê este cadastro."><input required maxlength="120" autofocus ...${form.campo('nome')} /><//>
     <${ErroForm}>${form.erro}<//>
@@ -221,35 +225,74 @@ function EditarLocal({ l, u, aoFechar }) {
     ${l.id && u.locais.length > 1 && html`<${Botao} estilo="fantasma" class="largo" icone="trash" onClick=${excluir}>Excluir local<//>`}</form><//>`;
 }
 
-/** Tabela de valores: no computador, grade inteira; no celular, um convênio por vez. */
+/* ---------- valores ---------- */
+
+const CHAVE_VALOR = ['unidadeId', 'localId', 'convenioId', 'procedimentoId'];
+const acharValor = (d, k) => d.valores.find((v) => CHAVE_VALOR.every((c) => (v[c] ?? null) === k[c]))?.valor ?? null;
+async function salvarValor(d, k, valor, invalido) {
+  if (invalido) return avisar('Esse valor não parece dinheiro. Use, por exemplo, 110,00.', { erro: true });
+  if (valor === acharValor(d, k)) return;
+  const igual = (v) => CHAVE_VALOR.every((c) => (v[c] ?? null) === k[c]);
+  await gravarNaHora((x) => ({ ...x, valores: [...x.valores.filter((v) => !igual(v)), ...(valor == null ? [] : [{ ...k, valor }])] }), 'PUT', 'valores', { lista: [{ ...k, valor }] });
+}
+
+/** Uma linha para cada coisa que o médico faz e uma coluna para cada convênio ou lugar. Cada coluna traz a chave (k) do que guarda. */
+function TabelaValores({ d, colunas, nota, igual = 'Igual a todos' }) {
+  const grupos = Object.entries(TIPOS).map(([tipo, t]) => [t.plural, d.procedimentos.filter((p) => p.ativo && p.tipo === tipo)]).filter(([, lista]) => lista.length);
+  return html`<div class="rola"><table class=${`valores ${colunas.length === 1 ? 'so-uma' : ''}`}><thead class=${colunas.length === 1 ? 'so-leitor' : ''}><tr><th scope="col">O que você faz</th>${colunas.map((c) => html`<th scope="col" key=${c.id}>${c.titulo}</th>`)}</tr></thead>
+    ${grupos.map(([titulo, lista]) => html`<tbody key=${titulo}>${grupos.length > 1 && html`<tr class="valores-grupo"><th scope="rowgroup" colspan=${colunas.length + 1}>${titulo}</th></tr>`}
+      ${lista.map((p) => html`<tr key=${p.id}><th scope="row">${p.nome}${nota?.(p)}</th>${colunas.map((c) => {
+        const k = { ...c.k, procedimentoId: p.id }, valor = acharValor(d, k), vale = valor ?? valorCombinado(d.valores, k);
+        const nosLocais = c.k.unidadeId && !c.k.localId ? d.valores.filter((v) => v.localId && ['unidadeId', 'convenioId', 'procedimentoId'].every((x) => v[x] === k[x])) : [];
+        return html`<td key=${c.id}><${CampoDinheiro} rotulo=${`${p.nome}, ${c.titulo}`} valor=${valor} placeholder=${dinheiroParaCampo(vale) || '0,00'} aoSair=${(v, invalido) => salvarValor(d, k, v, invalido)} />${valor == null && vale != null && html`<small>${igual}</small>`}${nosLocais.map((v) => html`<small key=${v.localId}>${d.nomes.local(v.localId)}: ${real(v.valor)}</small>`)}</td>`;
+      })}</tr>`)}</tbody>`)}</table></div>`;
+}
+
+/** Na unidade: uma coluna por convênio no computador; no celular, um convênio por vez. */
 function Valores({ u, d }) {
   const computador = usarComputador();
   const convenios = d.convenios.filter((c) => c.ativo && aceita(u, c.id));
-  const procedimentos = d.procedimentos.filter((p) => p.ativo);
   const [localId, setLocalId] = useState('');
   const [convenioId, setConvenioId] = useState('');
-  const visiveis = computador ? convenios : convenios.filter((c) => c.id === (convenios.some((x) => x.id === convenioId) ? convenioId : convenios[0]?.id));
-  const achar = (cId, pId, lId) => d.valores.find((v) => v.unidadeId === u.id && v.convenioId === cId && v.procedimentoId === pId && (v.localId ?? '') === lId)?.valor ?? null;
-
-  async function salvar(cId, pId, valor, invalido) {
-    if (invalido) return avisar('Esse valor não parece dinheiro. Use, por exemplo, 110,00.', { erro: true });
-    if (valor === achar(cId, pId, localId)) return;
-    const k = { unidadeId: u.id, localId: localId || null, convenioId: cId, procedimentoId: pId };
-    const igual = (v) => v.unidadeId === u.id && (v.localId ?? '') === localId && v.convenioId === cId && v.procedimentoId === pId;
-    await gravarNaHora((x) => ({ ...x, valores: [...x.valores.filter((v) => !igual(v)), ...(valor == null ? [] : [{ ...k, valor }])] }), 'PUT', 'valores', { lista: [{ ...k, valor }] });
-  }
-  if (!convenios.length || !procedimentos.length) return null;
+  if (!convenios.length || !d.procedimentos.some((p) => p.ativo)) return null;
+  const visiveis = computador ? convenios : [convenios.find((c) => c.id === convenioId) ?? convenios[0]];
   return html`<section class="folha bloco"><h2>Quanto você recebe por atendimento</h2>
     <p class="dica-texto">Digite o valor que chega para você, já sem a parte da unidade. Salva sozinho. Mudar aqui não altera o que já foi lançado.</p>
     <div class="filtros">
       ${u.locais.length > 1 && html`<${Segmentos} rotulo="Local" valor=${localId} aoMudar=${setLocalId} opcoes=${[['', 'Todos os locais'], ...u.locais.map((l) => [l.id, d.nomes.local(l.id)])]} />`}
       ${!computador && html`<${Segmentos} rotulo="Convênio" valor=${visiveis[0].id} aoMudar=${setConvenioId} opcoes=${convenios.map((c) => [c.id, c.nome])} />`}
     </div>
-    <div class="rola"><table class="valores"><thead><tr><th scope="col">Procedimento</th>${visiveis.map((c) => html`<th scope="col" key=${c.id}>${c.nome}</th>`)}</tr></thead>
-      <tbody>${procedimentos.map((p) => html`<tr key=${p.id}><th scope="row">${p.nome}</th>${visiveis.map((c) => {
-        const geral = localId ? achar(c.id, p.id, '') : null;
-        return html`<td key=${c.id + localId}><${CampoDinheiro} rotulo=${`${p.nome} em ${c.nome}`} valor=${achar(c.id, p.id, localId)} aoSair=${(v, invalido) => salvar(c.id, p.id, v, invalido)} />${geral != null && achar(c.id, p.id, localId) == null && html`<small>Usa ${real(geral)}</small>`}</td>`;
-      })}</tr>`)}</tbody></table></div></section>`;
+    <${TabelaValores} key=${localId} d=${d} igual=${localId ? 'Igual aos outros' : 'Valor do convênio'} colunas=${visiveis.map((c) => ({ id: c.id, titulo: c.nome, k: { unidadeId: u.id, localId: localId || null, convenioId: c.id } }))} /></section>`;
+}
+
+/** Dentro do convênio: o valor de cada consulta, exame e procedimento. Vale em todo lugar, menos onde houver um próprio. */
+export function Convenio({ id }) {
+  const d = usarDados();
+  const c = d.mapas.convenios.get(id);
+  const computador = usarComputador();
+  const [lugarId, setLugarId] = useState('');
+  const [editando, setEditando] = useState(null); // 'nome' ou 'procedimento'
+  if (!c) return html`<${Vazio} titulo="Convênio não encontrado" acao=${html`<${Botao} onClick=${() => ir('convenios')}>Ver convênios<//>`}>Ele pode ter sido excluído.<//>`;
+
+  const aceitam = d.unidades.filter((u) => u.ativo && aceita(u, id));
+  const proprios = d.valores.filter((v) => v.convenioId === id && v.unidadeId != null);
+  const lugares = aceitam.length > 1 || proprios.some((v) => aceitam.some((u) => u.id === v.unidadeId)) ? aceitam : [];
+  const colunas = [{ id: '', titulo: 'Todos os lugares', k: { unidadeId: null, localId: null, convenioId: id } }, ...lugares.map((u) => ({ id: u.id, titulo: u.nome, k: { unidadeId: u.id, localId: null, convenioId: id } }))];
+  const coluna = colunas.find((x) => x.id === lugarId) ?? colunas[0];
+  // No celular só cabe um lugar por vez: em "Todos os lugares", a lista avisa onde o valor é outro.
+  const outros = (p) => lugares.map((u) => [u, acharValor(d, { unidadeId: u.id, localId: null, convenioId: id, procedimentoId: p.id })]).filter(([, v]) => v != null);
+  return html`<div class=${lugares.length ? '' : 'estreita'}>
+    <${Cabeca} titulo=${c.nome} voltar=${['convenios', 'Convênios']} texto="Quanto este convênio paga por cada coisa que você faz.">
+      ${c.proprio && html`<${Botao} estilo="secundario" icone="pencil-simple" onClick=${() => setEditando('nome')}>Editar nome<//>`}<//>
+    <section class="folha bloco"><h2>Valor de cada atendimento</h2>
+      <p class="dica-texto">${lugares.length ? 'Preencha “Todos os lugares”. Se algum lugar paga diferente, coloque o valor dele também.' : 'Digite o valor que chega para você.'} Salva sozinho, e o que você já anotou não muda.</p>
+      ${!computador && lugares.length > 0 && html`<div class="filtros"><${Segmentos} rotulo="Lugar" valor=${coluna.id} aoMudar=${setLugarId} opcoes=${colunas.map((x) => [x.id, x.titulo])} /></div>`}
+      <${TabelaValores} key=${computador ? '' : coluna.id} d=${d} colunas=${computador ? colunas : [coluna]}
+        nota=${computador || coluna.id ? null : (p) => outros(p).map(([u, v]) => html`<small key=${u.id}>${u.nome}: ${real(v)}</small>`)} />
+      <button type="button" class="adicionar" onClick=${() => setEditando('procedimento')}><${Icone} nome="plus" />Cadastrar outra consulta, exame ou procedimento</button></section>
+    ${editando === 'nome' && html`<${EditarConvenio} c=${c} aoFechar=${() => setEditando(null)} />`}
+    ${editando === 'procedimento' && html`<${EditarProcedimento} p=${{ nome: '', tipo: 'exame', codigo: '' }} aoFechar=${() => setEditando(null)} />`}
+  </div>`;
 }
 
 /* ---------- procedimentos ---------- */

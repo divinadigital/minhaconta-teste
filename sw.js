@@ -1,7 +1,7 @@
 // Guarda o app no aparelho para ele abrir sem internet.
 // Busca sempre a versão nova primeiro; a cópia só entra quando a rede falha.
 // Nada de /api passa por aqui: os dados do médico ficam a cargo do app, que os apaga ao sair.
-const CAIXA = 'minhaconta-teste-5';
+const CAIXA = 'minhaconta-teste-6';
 const FAMILIA = 'minhaconta-teste-'; // outros apps podem morar no mesmo endereço: só mexe no que é deste
 const EXTRAS = ['catalogo.json', 'js/exemplo.js', 'js/regras.js'];
 const ESSENCIAIS = [

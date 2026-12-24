@@ -502,22 +502,28 @@ button.fatia:hover { filter: brightness(1.08); }
 .resultado .legenda { margin: 8px 0 0; }
 .historico li { display: grid; grid-template-columns: 96px 1fr; padding: 5px 0; } .historico time { color: var(--tinta-2); font-variant-numeric: tabular-nums; }
 
-/* mapa de repasses (computador) */
-.mapa { padding: 16px 18px; } .mapa table { border-collapse: separate; border-spacing: 3px; width: 100%; }
-.mapa th { text-align: left; font-weight: 600; color: var(--tinta-2); font-size: .9375rem; padding-right: 10px; } .mapa thead th { text-align: center; } .mapa thead th:first-child { text-align: left; }
-.mapa tbody th[scope='row'] { font-weight: 400; color: var(--tinta); min-width: 170px; }
-.mapa-local th { padding-top: 16px; color: var(--tinta); font-weight: 700; } .mapa-local small { margin-left: 8px; font-weight: 400; }
-.mapa td { padding: 0; }
-.celula { display: block; min-width: 58px; padding: 7px 6px; border-radius: 4px; text-align: right; font-size: .875rem; font-weight: 600; font-variant-numeric: tabular-nums; text-decoration: none; border-left: 4px solid; }
-.celula.vazia { border-left-color: transparent; min-height: 34px; background: var(--campo); opacity: .5; }
-.celula.sem-valor { border-color: transparent; background: var(--campo); color: var(--tinta-2); font-weight: 400; }
-.celula.p-recebido { background: var(--fundo-recebido); color: var(--texto-recebido); border-color: var(--recebido); }
-.celula.p-aReceber { background: var(--fundo-a-receber); color: var(--texto-a-receber); border-color: var(--a-receber); }
-.celula.p-atrasado { background: var(--fundo-atrasado); color: var(--texto-atrasado); border-color: var(--atrasado); }
-.celula.p-faltando { background: var(--fundo-faltando); color: var(--texto-faltando); border-color: var(--faltando); }
-.celula.p-perdido { background: var(--fundo-perdido); color: var(--tinta-2); border-color: var(--perdido); }
-.celula[href]:hover { outline: 2px solid var(--tinta); }
-.mapa .mapa-falta { text-align: right; font-weight: 700; white-space: nowrap; padding-left: 10px; color: var(--texto-faltando); }
+/* mês a mês (computador): só o que tem problema ganha cor de fundo */
+.mapa { padding: 22px 24px 14px; }
+.mapa > header { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 12px 24px; margin-bottom: 16px; } .mapa > header > div:first-child { flex: 1 1 20rem; } .mapa > header h2 { font-size: 1.5rem; } .mapa > header p { color: var(--tinta-2); max-width: 60ch; }
+.mapa-meses { display: flex; gap: 8px; } .mapa-meses .botao span { display: flex; align-items: center; gap: 10px; white-space: nowrap; }
+.mapa table { width: 100%; border-collapse: collapse; table-layout: fixed; } .mapa thead th:first-child { width: 13.5rem; } .mapa thead th:last-child { width: 7rem; }
+.mapa thead th { padding: 6px 10px; text-align: left; font-weight: 600; color: var(--tinta-2); } .mapa thead th:first-child { padding-left: 0; } .mapa thead small { display: block; font-weight: 400; }
+.mapa tbody { border-top: 1px solid var(--linha); }
+.mapa tbody th { text-align: left; font-weight: 400; padding: 0; } .mapa tbody th strong { display: block; font-size: 1.0625rem; } .mapa tbody th small { display: block; color: var(--tinta-2); }
+.mapa tbody th > * { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 72px; padding: 8px 8px 8px 0; text-align: left; line-height: 1.35; } .mapa tbody th .icone { flex: none; color: var(--caneta); }
+.mapa td { padding: 5px 3px; }
+.mapa tr.abre { cursor: pointer; } .mapa tr.abre:hover strong { text-decoration: underline; text-underline-offset: 3px; }
+.mapa tbody.aberto { background: var(--campo); }
+.mapa tr.do-convenio th { padding: 8px 8px 8px 26px; color: var(--tinta); }
+.do-mes { display: block; padding: 7px 8px; border-radius: 10px; line-height: 1.3; color: var(--tinta); text-decoration: none; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.do-mes b { display: block; font-size: 1.0625rem; } .do-mes small { display: flex; align-items: center; gap: 4px; font-size: .875rem; color: var(--tinta-2); }
+.do-mes.p-recebido small { color: var(--texto-recebido); }
+.do-mes.p-aReceber b, .do-mes.p-perdido b { font-weight: 500; color: var(--tinta-2); }
+.do-mes.p-atrasado { background: var(--fundo-atrasado); } .do-mes.p-atrasado > * { color: var(--texto-atrasado); }
+.do-mes.p-faltando { background: var(--fundo-faltando); } .do-mes.p-faltando > * { color: var(--texto-faltando); }
+a.do-mes:hover { box-shadow: inset 0 0 0 2px var(--caneta); }
+.mapa .mapa-falta { padding-left: 10px; white-space: nowrap; color: var(--tinta-2); font-variant-numeric: tabular-nums; } .mapa-falta b { font-size: 1.0625rem; color: var(--texto-faltando); }
+.mapa > .dica-texto { margin: 14px 0 0; }
 
 /* ---------- faltando ---------- */
 
@@ -542,14 +548,15 @@ button.fatia:hover { filter: brightness(1.08); }
 .mais-opcoes .icone { margin-bottom: 6px; color: var(--caneta); } .mais-opcoes strong { font-size: 1.0625rem; }
 .busca { position: relative; margin-bottom: 12px; } .busca .icone { position: absolute; left: 16px; top: 17px; color: var(--tinta-2); } .busca input { padding-left: 48px; background: var(--folha); border-color: transparent; }
 .duas-listas { display: grid; gap: 24px; } .lista-titulo { margin-bottom: 8px; } .lista-titulo b { color: var(--tinta-2); font-weight: 400; }
-.lista-liga li { display: flex; align-items: center; gap: 6px; } .lista-liga.folha { padding: 0 16px; margin-bottom: 12px; } .lista-liga li + li { border-top: 1px solid var(--linha); }
+.lista-liga li { display: flex; align-items: center; gap: 6px; } .lista-liga.folha { padding: 0 16px; margin-bottom: 12px; } .lista-liga li:has(> .ver-valores) { flex-wrap: wrap; } .ver-valores { display: flex; align-items: center; gap: 5px; min-height: 40px; margin: -12px 0 6px; color: var(--caneta); font-weight: 600; font-size: .9375rem; text-decoration: none; white-space: nowrap; } .ver-valores:hover { text-decoration: underline; text-underline-offset: 3px; }
+.lista-liga li + li { border-top: 1px solid var(--linha); }
 .unidades { display: grid; gap: 12px; } .unidades > li { padding: 16px; } .unidades > li.desligada { opacity: .65; }
 .unidade-topo { display: flex; justify-content: space-between; gap: 12px; } .unidade-topo a { color: inherit; text-decoration: none; flex: 1; } .unidade-topo a:hover h2 { text-decoration: underline; } .unidade-topo .interruptor { width: auto; min-height: 44px; padding: 0; }
 .locais-mini { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 10px 0; } .locais-mini li { display: flex; align-items: center; gap: 7px; } .locais-mini b { padding: 0 6px; border-radius: 4px; background: var(--papel-2); font-size: .875rem; } .locais-mini .desligado { text-decoration: line-through; opacity: .7; }
 .unidade-pe { display: flex; align-items: center; gap: 6px; min-height: 36px; font-size: .9375rem; text-decoration: none; font-weight: 600; }
 .prazo-mini { display: flex; align-items: center; gap: 6px; color: var(--tinta-2); font-size: .875rem; } .prazo-mini input { width: 56px; min-height: 40px; padding: 4px 8px; text-align: right; }
 .local-form { display: grid; grid-template-columns: 1fr 92px; gap: 0 10px; padding: 12px 0 0; border-top: 1px solid var(--linha); position: relative; } .local-form .campo:nth-child(3) { grid-column: 1 / -1; } .local-form .botao-icone { position: absolute; right: 0; top: 6px; }
-.valores { border-collapse: collapse; width: 100%; } .valores th { text-align: left; font-weight: 600; padding: 8px 12px 8px 0; } .valores thead th { color: var(--tinta-2); font-size: .9375rem; vertical-align: bottom; } .valores td { padding: 5px 8px 5px 0; } .valores tbody th { font-weight: 400; } .valores .dinheiro { min-width: 118px; } .valores td small { display: block; text-align: right; }
+.valores { border-collapse: collapse; width: 100%; } .valores th { text-align: left; font-weight: 600; padding: 8px 12px 8px 0; } .valores thead th { color: var(--tinta-2); font-size: .9375rem; vertical-align: bottom; } .valores td { padding: 5px 8px 5px 0; vertical-align: top; } .valores tbody th { font-weight: 400; padding-top: 19px; vertical-align: top; } .valores tbody th small { display: block; color: var(--tinta-2); } .valores .valores-grupo th { padding-top: 18px; color: var(--tinta); font-weight: 700; } .valores.so-uma td { width: 150px; padding-right: 0; } .valores.so-uma tr:not(.valores-grupo) { border-top: 1px solid var(--linha); } .valores .dinheiro { min-width: 118px; } .valores td small { display: block; text-align: right; }
 
 /* ---------- assistente ---------- */
 

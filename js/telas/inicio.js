@@ -79,13 +79,13 @@ function PrimeirosPassos({ d }) {
   const passos = [
     [d.convenios.some((c) => c.ativo && c.id !== 'cat-particular'), 'Ligue os convênios que você atende', 'A lista já vem pronta. Falta algum? Você cadastra na hora.', 'convenios', 'Escolher convênios'],
     [d.unidades.length > 0, 'Cadastre onde você atende', 'Hospital, clínica ou consultório, com as cidades de cada um.', 'unidades?nova=1', 'Cadastrar unidade'],
-    [d.valores.length > 0, 'Diga quanto recebe por atendimento', 'Pode pular: eu pergunto o valor quando você anotar.', d.unidades[0] ? `unidades/${d.unidades[0].id}` : 'unidades', 'Informar valores'],
+    [d.valores.length > 0, 'Diga quanto recebe por atendimento', 'Pode pular: eu pergunto o valor quando você anotar.', 'convenios', 'Informar valores'],
     [false, 'Anote o primeiro dia de atendimento', 'Leva menos de um minuto.', 'lancar', 'Anotar'],
   ];
   const vez = passos.findIndex(([feito], i) => !feito && (i !== 2 || d.unidades.length === 0));
   return html`<div class="comeco">
     <div class="comeco-ola"><${Ajudante} altura=${84} /><div><h1>${saudacao()}, ${chamar(d.usuario.nome)}</h1><p>Faltam poucos passos para começar. Vou com você.</p></div></div>
-    <ol class="folha recorte passos">${passos.map(([feito, titulo, texto, rota, botao], i) => html`<li key=${rota} class=${feito ? 'feito' : i === vez ? 'vez' : ''}>
+    <ol class="folha recorte passos">${passos.map(([feito, titulo, texto, rota, botao], i) => html`<li key=${i} class=${feito ? 'feito' : i === vez ? 'vez' : ''}>
       <span class="passo-sinal">${feito ? html`<${Icone} nome="check" />` : i + 1}</span>
       <div><h2>${titulo}</h2><p>${texto}</p></div>
       <${Botao} estilo=${i === vez ? 'principal' : 'secundario'} onClick=${() => ir(rota)}>${feito ? 'Rever' : botao}<//></li>`)}</ol>

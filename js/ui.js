@@ -128,7 +128,7 @@ export const Seletor = ({ rotulo, valor, aoMudar, children, ativo }) =>
   html`<label class=${`seletor ${ativo ? 'ativo' : ''}`}><span class="so-leitor">${rotulo}</span>
     <select value=${valor} onChange=${(e) => aoMudar(e.target.value)}>${children}</select><${Icone} nome="caret-down" tam=${14} /></label>`;
 
-const ICONE_PARTE = { recebido: 'check-circle', aReceber: 'clock', atrasado: 'warning', faltando: 'warning-circle', perdido: 'prohibit' };
+export const ICONE_PARTE = { recebido: 'check-circle', aReceber: 'clock', atrasado: 'warning', faltando: 'warning-circle', perdido: 'prohibit' };
 export const Etiqueta = ({ parte, children }) =>
   html`<span class=${`etiqueta p-${parte}`}><${Icone} nome=${ICONE_PARTE[parte]} tam=${16} />${children ?? PARTES[parte].nome}</span>`;
 

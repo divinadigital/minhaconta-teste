@@ -131,11 +131,12 @@ const rotas = {
 
   'PUT valores': ({ d, corpo }) => {
     for (const v of Array.isArray(corpo.lista) ? corpo.lista.slice(0, 500) : recusar('Nada para gravar.')) {
-      achar(d.unidades, v.unidadeId, 'Unidade');
-      if (v.localId) localDaUnidade(d, v.localId, v.unidadeId);
+      const geral = v?.unidadeId === null; // vale em todos os lugares
+      if (!geral) achar(d.unidades, v?.unidadeId, 'Unidade');
+      if (!geral && v.localId) localDaUnidade(d, v.localId, v.unidadeId);
       achar(d.convenios, v.convenioId, 'Convênio');
       achar(d.procedimentos, v.procedimentoId, 'Procedimento');
-      const k = { unidadeId: v.unidadeId, localId: v.localId || null, convenioId: v.convenioId, procedimentoId: v.procedimentoId };
+      const k = { unidadeId: v.unidadeId, localId: geral ? null : v.localId || null, convenioId: v.convenioId, procedimentoId: v.procedimentoId };
       const valor = inteiro(v.valor, 'valor', { max: 1e9, opcional: true });
       d.valores = d.valores.filter((x) => Object.keys(k).some((c) => x[c] !== k[c]));
       if (valor !== null) d.valores.push({ ...k, valor });

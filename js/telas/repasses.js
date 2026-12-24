@@ -1,7 +1,7 @@
 import { useState } from '../../vendor/hooks.js';
-import { Botao, Cabeca, Campo, CampoDinheiro, Contador, baixar, confirmar, Etiqueta, html, Icone, ir, Janela, Segmentos, Seletor, usarComputador, usarRota, Vazio } from '../ui.js';
-import { Legenda, Regua } from '../graficos.js';
-import { agrupar, competenciaDe, contar, dataCurta, dataLonga, diasEntre, dinheiroParaCampo, gerarCSV, mesCurto, mesesAte, mesLongo, MOTIVOS, motivoProvavel, ORDEM_PARTES, PARTES, real, realCurto } from '../dominio.js';
+import { Botao, Cabeca, Campo, CampoDinheiro, Contador, baixar, confirmar, Etiqueta, html, Icone, ICONE_PARTE, ir, Janela, Segmentos, Seletor, usarComputador, usarRota, Vazio } from '../ui.js';
+import { Legenda, Regua, usarMedida } from '../graficos.js';
+import { agrupar, competenciaDe, contar, dataCurta, dataLonga, diasEntre, dinheiroParaCampo, gerarCSV, mesesAte, mesLongo, mesNome, MOTIVOS, motivoProvavel, ORDEM_PARTES, PARTES, real, realCurto, realEnxuto, somarMeses, somarPartes } from '../dominio.js';
 import { avisar, gravar, tentar, usarDados } from '../loja.js';
 import { Cobranca, Recuperar } from './faltando.js';
 
@@ -38,7 +38,7 @@ export function Repasses() {
 
   function exportar() {
     const linhas = lista.map((r) => [mesLongo(r.competencia), d.nomes.unidade(r.unidadeId), d.nomes.local(r.localId), d.nomes.convenio(r.convenioId), r.qtd, dinheiroParaCampo(r.previsto), dinheiroParaCampo(r.partes.recebido), dinheiroParaCampo(r.partes.faltando + r.partes.perdido), PARTES[r.situacao].nome, dataLonga(r.vencimento)]);
-    baixar('pagamentos.csv', gerarCSV(['Mês', 'Unidade', 'Local', 'Convênio', 'Atendimentos', 'Esperado', 'Recebido', 'Falta', 'Situação', 'Previsão'], linhas));
+    baixar('pagamentos.csv', gerarCSV(['Mês', 'Unidade', 'Local', 'Convênio', 'Atendimentos', 'Esperado (R$)', 'Recebido (R$)', 'Falta (R$)', 'Situação', 'Previsão'], linhas));
   }
   async function veioCerto(g) {
     const sim = await confirmar({ titulo: 'Veio tudo certo?', acao: 'Sim, veio tudo', texto: `Vou marcar que ${real(g.previsto)} caíram na sua conta sem diferença. ${d.nomes.unidade(g.lista[0].unidadeId)}, ${mesLongo(g.lista[0].competencia)}.` });
@@ -50,10 +50,10 @@ export function Repasses() {
     <${Cabeca} titulo="O pagamento caiu?" texto="Olhe o extrato e me conte. Eu faço a conta do que faltou.">
       ${computador && html`<${Botao} estilo="secundario" icone="download-simple" onClick=${exportar} disabled=${!lista.length}>Baixar planilha<//>`}
     <//>
-    <div class="abas"><${Segmentos} rotulo="Pagamentos" valor=${aba} aoMudar=${(v) => mudar({ aba: v })} opcoes=${[['conferir', `Para conferir${grupos.conferir.length ? ` ${grupos.conferir.length}` : ''}`], ['chegando', 'Vai chegar'], ['conferidos', 'Já conferi'], ...(computador ? [['mapa', 'Mapa']] : [])]} />
+    <div class="abas"><${Segmentos} rotulo="Pagamentos" valor=${aba} aoMudar=${(v) => mudar({ aba: v })} opcoes=${[['conferir', `Para conferir${grupos.conferir.length ? ` ${grupos.conferir.length}` : ''}`], ['chegando', 'Vai chegar'], ['conferidos', 'Já conferi'], ...(computador ? [['mapa', 'Mês a mês']] : [])]} />
       ${d.unidades.length > 1 && html`<${Seletor} rotulo="Unidade" valor=${busca.unidade ?? ''} ativo=${busca.unidade} aoMudar=${(v) => mudar({ unidade: v })}><option value="">Todos os lugares</option>${d.unidades.map((u) => html`<option key=${u.id} value=${u.id}>${u.nome}</option>`)}<//>`}</div>
 
-    ${aba === 'mapa' ? (lista.length ? html`<${Mapa} lista=${lista} d=${d} />` : null)
+    ${aba === 'mapa' ? (lista.length ? html`<${MesAMes} lista=${lista} d=${d} />` : html`<${Vazio} titulo="Nada por aqui ainda">Quando você anotar atendimentos, eu mostro aqui o que caiu e o que falta em cada mês.<//>`)
       : !(aba === 'conferidos' ? conferidos : grupos[aba]).length ? html`<${Vazio} titulo=${VAZIOS[aba][0]}>${VAZIOS[aba][1]}<//>`
       : aba === 'conferidos' ? html`<${Conferidos} lista=${conferidos} d=${d} />`
       : html`<div class="pagamentos">${grupos[aba].map((g) => html`<${Pagamento} key=${g.chave} g=${g} d=${d} aoCerto=${() => veioCerto(g)} aoDiferente=${() => outro(g)} aoCobrar=${() => setCobrando(g.lista)} />`)}</div>`}
@@ -97,26 +97,61 @@ function Conferidos({ lista, d }) {
     ${meses.length > quantos && html`<${Botao} estilo="secundario" class="largo" onClick=${() => setQuantos(quantos + 3)}>Mostrar meses anteriores<//>`}`;
 }
 
-/** Visão de computador: cada quadrado é um pagamento. Buracos e atrasos saltam aos olhos. */
-function Mapa({ lista, d }) {
-  const meses = mesesAte(competenciaDe(d.hoje), 9);
-  const linhas = agrupar(lista.filter((r) => r.competencia >= meses[0]), (r) => `${r.localId}|${r.convenioId}`)
-    .sort((a, b) => d.nomes.unidade(a.lista[0].unidadeId).localeCompare(d.nomes.unidade(b.lista[0].unidadeId)) || a.chave.localeCompare(b.chave));
-  let anterior = '';
-  return html`<div class="folha mapa"><${Legenda} partes=${ORDEM_PARTES.filter((p) => linhas.some((l) => l[p] > 0))} /><div class="rola"><table>
-    <thead><tr><th scope="col">Convênio</th>${meses.map((m) => html`<th scope="col" key=${m}>${mesCurto(m)}</th>`)}<th scope="col">Falta</th></tr></thead>
-    <tbody>${linhas.flatMap((l) => {
-      const { localId, unidadeId, convenioId } = l.lista[0];
-      const porMes = new Map(l.lista.map((r) => [r.competencia, r]));
-      const nova = localId !== anterior;
-      anterior = localId;
-      return [nova && html`<tr key=${localId} class="mapa-local"><th scope="rowgroup" colspan=${meses.length + 2}>${d.nomes.unidade(unidadeId)}<small>${d.nomes.local(localId)}</small></th></tr>`,
-        html`<tr key=${l.chave}><th scope="row">${d.nomes.convenio(convenioId)}</th>${meses.map((m) => {
-          const r = porMes.get(m);
-          const nome = r && `${mesLongo(m)}: ${PARTES[r.situacao].nome}, ${real(r.previsto)}`;
-          return html`<td key=${m}>${r ? html`<a href=${`#/conferir/${r.chave}`} class=${`celula ${r.previsto ? `p-${r.situacao}` : 'sem-valor'}`} title=${nome} aria-label=${nome}>${realCurto(r.previsto).replace(/^R\$\s/, '')}</a>` : html`<span class="celula vazia" />`}</td>`;
-        })}<td class="mapa-falta">${l.faltando + l.atrasado > 0 ? real(l.faltando + l.atrasado) : ''}</td></tr>`];
-    })}</tbody></table></div></div>`;
+const PALAVRA = { recebido: 'Recebi', aReceber: 'Vai chegar', atrasado: 'Atrasou', faltando: 'Faltou', perdido: 'Desisti' };
+
+/** Um mês em um lugar (ou convênio): uma palavra e um valor. Se há problema, é o valor do problema que aparece. */
+function DoMes({ repasses, mes }) {
+  const s = somarPartes(repasses);
+  const p = s.atrasado > s.faltando ? 'atrasado' : ['faltando', 'aReceber', 'recebido', 'perdido'].find((x) => s[x] > 0);
+  if (!p) return null;
+  const tudo = `${mesLongo(mes)}: ${ORDEM_PARTES.filter((x) => s[x] > 0).map((x) => `${PALAVRA[x].toLowerCase()} ${real(s[x])}`).join(', ')}`;
+  const dentro = html`<b>${realCurto(p === 'faltando' || p === 'atrasado' ? s.faltando + s.atrasado : s[p])}</b><small><${Icone} nome=${ICONE_PARTE[p]} tam=${15} />${PALAVRA[p]}</small>`;
+  return repasses.length === 1
+    ? html`<a class=${`do-mes p-${p}`} href=${`#/conferir/${repasses[0].chave}`} title=${tudo}>${dentro}</a>`
+    : html`<span class=${`do-mes p-${p}`} title=${tudo}>${dentro}</span>`;
+}
+
+/** Visão de computador: uma linha por lugar e uma coluna por mês. O que falta vem primeiro; os convênios abrem ao clicar. */
+function MesAMes({ lista, d }) {
+  const [ref, largura] = usarMedida();
+  const [volta, setVolta] = useState(0); // quantos meses para trás
+  const [aberto, setAberto] = useState(null);
+  const agora = competenciaDe(d.hoje);
+  const letra = parseFloat(getComputedStyle(document.documentElement).fontSize);
+  const quantos = Math.max(3, Math.min(6, Math.floor((largura / letra - 20.5) / 6.8)));
+  const primeiro = lista.reduce((m, r) => (r.competencia < m ? r.competencia : m), agora);
+  let maximo = 0; // até onde dá para voltar sem mostrar coluna vazia
+  while (somarMeses(agora, -maximo - quantos) >= primeiro) maximo += 1;
+  const atras = Math.min(volta, maximo);
+  const meses = mesesAte(somarMeses(agora, -atras), quantos);
+
+  const emAberto = (g) => g.faltando + g.atrasado;
+  const naTela = (r) => r.competencia >= meses[0] && r.competencia <= meses.at(-1);
+  const linhas = (rs, chave, nome) => agrupar(rs, chave).filter((g) => emAberto(g) > 0 || g.lista.some((r) => naTela(r) && r.previsto > 0)).sort((a, b) => emAberto(b) - emAberto(a) || nome(a).localeCompare(nome(b), 'pt-BR'));
+  const lugares = linhas(lista, (r) => r.localId, (g) => d.nomes.unidade(g.lista[0].unidadeId));
+  const total = emAberto(somarPartes(lista)), fora = total - emAberto(somarPartes(lista.filter(naTela)));
+  const devem = lugares.filter((g) => emAberto(g) > 0).length;
+  const colunas = (g) => html`${meses.map((m) => html`<td key=${m}><${DoMes} mes=${m} repasses=${g.lista.filter((r) => r.competencia === m)} /></td>`)}
+    <td class="mapa-falta">${emAberto(g) > 0 ? html`<b>${realEnxuto(emAberto(g))}</b>` : 'Nada'}</td>`;
+
+  return html`<div class="folha mapa" ref=${ref}>
+    <header><div><h2>${total ? `Faltam ${real(total)}` : 'Nada faltando'}</h2>
+        <p>${total ? `É o que atrasou mais o que veio faltando, em ${contar(devem, 'lugar', 'lugares')}.${fora ? ` Desse total, ${real(fora)} são de outros meses.` : ''}` : 'Tudo o que já venceu caiu certo na sua conta.'}</p></div>
+      ${maximo > 0 && html`<div class="mapa-meses"><${Botao} estilo="secundario" icone="caret-left" disabled=${atras >= maximo} onClick=${() => setVolta(Math.min(maximo, atras + quantos))}>Meses anteriores<//>
+        <${Botao} estilo="secundario" disabled=${!atras} onClick=${() => setVolta(Math.max(0, atras - quantos))}>Meses seguintes<${Icone} nome="caret-right" /><//></div>`}</header>
+    ${largura > 0 && html`<div class="rola"><table>
+      <thead><tr><th scope="col">Onde você atendeu</th>${meses.map((m) => html`<th scope="col" key=${m}>${mesNome(m)}${m.slice(0, 4) !== agora.slice(0, 4) && html`<small>${m.slice(0, 4)}</small>`}</th>`)}<th scope="col">Falta</th></tr></thead>
+      ${lugares.map((g) => {
+        const [{ unidadeId, localId }] = g.lista;
+        const convenios = linhas(g.lista, (r) => r.convenioId, (c) => d.nomes.convenio(c.chave));
+        const varios = convenios.length > 1, abriu = varios && aberto === g.chave;
+        const nome = html`<span><strong>${d.nomes.unidade(unidadeId)}</strong><small>${d.nomes.local(localId)}</small>${!varios && html`<small>${d.nomes.convenio(convenios[0].chave)}</small>`}</span>`;
+        return html`<tbody key=${g.chave} class=${abriu ? 'aberto' : ''}>
+          <tr class=${varios ? 'abre' : ''} onClick=${varios && ((e) => { if (!e.target.closest('a')) setAberto(abriu ? null : g.chave); })}>
+            <th scope="row">${varios ? html`<button type="button" aria-expanded=${String(abriu)}><${Icone} nome=${abriu ? 'caret-down' : 'caret-right'} tam=${16} />${nome}</button>` : html`<div>${nome}</div>`}</th>${colunas(g)}</tr>
+          ${abriu && convenios.map((c) => html`<tr key=${c.chave} class="do-convenio"><th scope="row">${d.nomes.convenio(c.chave)}</th>${colunas(c)}</tr>`)}</tbody>`;
+      })}</table></div>
+    ${lugares.length > 0 && html`<p class="dica-texto">Clique em um lugar para ver cada convênio. Clique em um valor do convênio para abrir o pagamento.</p>`}`}</div>`;
 }
 
 /* ---------- conferência de um repasse ---------- */

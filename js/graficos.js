@@ -7,7 +7,7 @@ const presentes = (partes) => ORDEM_PARTES.filter((p) => partes[p] > 0);
 const somaPartes = (partes) => ORDEM_PARTES.reduce((s, p) => s + partes[p], 0);
 const compacto = (centavos) => {
   const v = centavos / 100;
-  return v >= 1000 ? `${(v / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} mil` : v.toLocaleString('pt-BR');
+  return v >= 1000 ? `R$ ${(v / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} mil` : `R$ ${v.toLocaleString('pt-BR')}`;
 };
 
 export function usarMedida() {
@@ -86,7 +86,7 @@ export function ColunasMes({ meses, escolhido, aoEscolher, altura = 220 }) {
   const [ref, largura] = usarMedida();
   const { alvo, ver } = usarDica();
   const eixo = escala(Math.max(...meses.map((m) => somaPartes(m))));
-  const esq = 52, base = altura - 26, topo = 10;
+  const esq = 76, base = altura - 26, topo = 10;
   const faixa = (largura - esq) / meses.length;
   const barra = Math.min(24, faixa * 0.6);
   const y = (v) => base - (v / eixo.topo) * (base - topo);

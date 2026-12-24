@@ -77,6 +77,8 @@ const fmtRealInteiro = new Intl.NumberFormat('pt-BR', { style: 'currency', curre
 export const real = (centavos) => fmtReal.format(centavos / 100);
 /** Sem centavos quando eles não importam (painéis). */
 export const realCurto = (centavos) => fmtRealInteiro.format(Math.round(centavos / 100));
+/** Os centavos só aparecem quando existem: "R$ 3.375" e "R$ 323,84". */
+export const realEnxuto = (centavos) => (centavos % 100 ? real(centavos) : realCurto(centavos));
 export const porcento = (fracao) => {
   const p = fracao * 100;
   if (p > 0 && p < 1) return 'menos de 1%';
@@ -85,6 +87,7 @@ export const porcento = (fracao) => {
 
 const MESES = ['janeiro','fevereiro','março','abril','maio','junho','julho','agosto','setembro','outubro','novembro','dezembro'];
 export const mesCurto = (c) => MESES[Number(c.slice(5, 7)) - 1].slice(0, 3);
+export const mesNome = (c) => MESES[Number(c.slice(5, 7)) - 1];
 export const mesLongo = (c) => `${MESES[Number(c.slice(5, 7)) - 1]} de ${c.slice(0, 4)}`;
 export const dataCurta = (iso) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
 export const dataLonga = (iso) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}`;
@@ -112,15 +115,15 @@ export const semAcento = (t) => String(t).normalize('NFD').replace(/[\u0300-\u03
 
 /* ---------- valores combinados ---------- */
 
-/** Valor combinado: primeiro o específico do local, depois o que vale para a unidade toda. */
+/** Valor combinado: o do local ganha do da unidade, que ganha do que o convênio paga em todos os lugares (sem unidade). */
 export function valorCombinado(valores, { unidadeId, localId, convenioId, procedimentoId }) {
-  let geral = null;
+  let valor = null, melhor = 0;
   for (const v of valores) {
-    if (v.unidadeId !== unidadeId || v.convenioId !== convenioId || v.procedimentoId !== procedimentoId) continue;
-    if (v.localId === localId) return v.valor;
-    if (v.localId == null) geral = v.valor;
+    if (v.convenioId !== convenioId || v.procedimentoId !== procedimentoId) continue;
+    const peso = v.unidadeId == null ? 1 : v.unidadeId !== unidadeId ? 0 : v.localId == null ? 2 : v.localId === localId ? 3 : 0;
+    if (peso > melhor) { melhor = peso; valor = v.valor; }
   }
-  return geral;
+  return valor;
 }
 
 /* ---------- repasses ---------- */

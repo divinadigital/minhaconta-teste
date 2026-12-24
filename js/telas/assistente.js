@@ -139,7 +139,7 @@ function Experimente({ d, aoFoto, aoAudio, aoLembrete }) {
 function exemploDe(d) {
   const [u] = d.unidades.filter((x) => x.ativo && x.locais.some((l) => l.ativo));
   const daqui = d.convenios.filter((c) => c.ativo && c.id !== 'cat-particular' && aceita(u, c.id));
-  const temValor = (p) => d.valores.some((v) => v.unidadeId === u?.id && v.procedimentoId === p.id);
+  const temValor = (p) => d.valores.some((v) => [u?.id, null].includes(v.unidadeId) && v.procedimentoId === p.id);
   const [p1, p2] = d.procedimentos.filter((p) => p.ativo && p.tipo !== 'plantao').sort((a, b) => temValor(b) - temValor(a));
   if (!daqui.length || !p2) return null;
   const local = u.locais.find((l) => l.ativo), [c1, c2 = c1] = daqui;

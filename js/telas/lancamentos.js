@@ -24,7 +24,7 @@ export function Lancamentos() {
   const mudar = (x) => { setF({ ...f, ...x }); setQuantos(80); };
 
   function exportar() {
-    baixar('lancamentos.csv', gerarCSV(['Data', 'Unidade', 'Local', 'Convênio', 'Procedimento', 'Tipo', 'Quantidade', 'Valor unitário', 'Total', 'Turno', 'Guias', 'Observação'],
+    baixar('lancamentos.csv', gerarCSV(['Data', 'Unidade', 'Local', 'Convênio', 'Procedimento', 'Tipo', 'Quantidade', 'Valor unitário (R$)', 'Total (R$)', 'Turno', 'Guias', 'Observação'],
       lista.map((l) => [dataLonga(l.data), d.nomes.unidade(l.unidadeId), d.nomes.local(l.localId), d.nomes.convenio(l.convenioId), d.nomes.procedimento(l.procedimentoId), TIPOS[d.mapas.procedimentos.get(l.procedimentoId)?.tipo]?.nome,
         l.qtd, dinheiroParaCampo(l.valorUnit), dinheiroParaCampo(l.qtd * l.valorUnit), TURNOS[l.turno] ?? '', l.referencia, l.observacao])));
   }

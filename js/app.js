@@ -13,7 +13,7 @@ import { Lancar } from './telas/lancar.js';
 import { Conferir, Repasses } from './telas/repasses.js';
 import { Faltando } from './telas/faltando.js';
 import { Lancamentos } from './telas/lancamentos.js';
-import { Cadastros, Campos, Convenios, Procedimentos, Unidade, Unidades } from './telas/cadastros.js';
+import { Cadastros, Campos, Convenio, Convenios, Procedimentos, Unidade, Unidades } from './telas/cadastros.js';
 import { Conta } from './telas/conta.js';
 import { Calendario, Dia } from './telas/dia.js';
 import { Perfil } from './telas/menu.js';
@@ -26,6 +26,7 @@ const TELAS = {
   convenios: [Convenios, 'convenios', 'Convênios'], unidades: [Unidades, 'unidades', 'Onde eu atendo'], procedimentos: [Procedimentos, 'procedimentos', 'O que eu faço'],
   lembretes: [Lembretes, 'lembretes', 'Lembretes e WhatsApp'], campos: [Campos, 'campos', 'O que anotar'], conta: [Conta, 'conta', 'Minha conta'],
 };
+const COM_ID = { unidades: [Unidade, 'unidades', 'Unidade'], convenios: [Convenio, 'convenios', 'Convênio'] };
 const PRINCIPAL = [['inicio', 'house', 'Início'], ['repasses', 'hand-coins', 'Recebi'], ['lancar', 'plus', 'Atendi'], ['faltando', 'warning-circle', 'Faltou'], ['cadastros', 'list', 'Mais']];
 const LATERAL = [
   ['inicio', 'house', 'Início'], ['lancar', 'plus', 'Atendi'], ['repasses', 'hand-coins', 'Recebi'], ['faltando', 'warning-circle', 'Faltou'],
@@ -45,7 +46,7 @@ function Dentro() {
   const d = usarDados();
   const { semRede, fila } = usarLoja();
   const { tela, id } = usarRota();
-  const [Tela, marcado, titulo] = tela === 'unidades' && id ? [Unidade, 'unidades', 'Unidade'] : TELAS[tela] ?? [NaoAchei, '', 'Página não encontrada'];
+  const [Tela, marcado, titulo] = ((id && COM_ID[tela]) || TELAS[tela]) ?? [NaoAchei, '', 'Página não encontrada'];
   useEffect(() => scrollTo(0, 0), []);
   useEffect(() => { document.title = `${titulo} | MinhaConta`; }, [titulo]);
   const abertos = d.repassesCalculados.filter((r) => !r.cobrado);
