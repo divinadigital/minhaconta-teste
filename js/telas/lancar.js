@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from '../../vendor/hooks.js';
-import { Botao, Campo, CampoDinheiro, Contador, html, Icone, ir, Janela, Segmentos, usarRota, Vazio } from '../ui.js';
+import { Bolao, Botao, Campo, CampoDinheiro, Contador, html, Icone, ir, Janela, Segmentos, usarRota, Vazio } from '../ui.js';
 import { aceita, contar, dataCurta, dataLonga, diaValido, real, somarDias, valorCombinado } from '../dominio.js';
 import { api, avisar, gravar, lancar, memoria, recarregar, tentar, usarDados } from '../loja.js';
 
@@ -119,7 +119,7 @@ export function Lancar() {
       <div class="fichas grandes" role="group" aria-label="Convênio">${naTela.map((c) => {
         const n = cheias.filter((l) => l.convenioId === c.id).reduce((s, l) => s + l.qtd, 0);
         return html`<button type="button" key=${c.id} aria-pressed=${String(c.id === convenio.id)} onClick=${() => { setConvenioId(c.id); setTodos(false); }}>${c.nome}${n > 0 && html`<b>${n}</b>`}</button>`;
-      })}${naTela.length < convenios.length && html`<button type="button" class="ver-todos" onClick=${() => setMaisConvenios(true)}>Ver os ${convenios.length}</button>`}</div>
+      })}${naTela.length < convenios.length && html`<button type="button" class="ver-todos" onClick=${() => setMaisConvenios(true)}>Ver os ${convenios.length}</button>`}<${Bolao} /></div>
 
       <h2 class="passo"><b>3</b>Quantos você fez</h2>
       ${anterior && !qtd && html`<button type="button" class="repetir" onClick=${repetir}><${Icone} nome="arrow-counter-clockwise" tam=${18} />Foi igual ao dia ${dataCurta(anterior.dia)}</button>`}

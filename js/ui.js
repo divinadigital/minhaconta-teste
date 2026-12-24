@@ -1,6 +1,6 @@
 // Peças de interface usadas em todas as telas.
 import { h, Fragment } from '../vendor/preact.js';
-import { useEffect, useRef, useState } from '../vendor/hooks.js';
+import { useEffect, useLayoutEffect, useRef, useState } from '../vendor/hooks.js';
 import htm from '../vendor/htm.js';
 import { ICONES } from './icones.js';
 import { definir, usarLoja } from './loja.js';
@@ -86,9 +86,41 @@ export function CampoDinheiro({ valor, aoMudar, aoSair, rotulo, ...resto }) {
       onKeyDown=${(e) => { if (e.key === 'Enter') e.target.blur(); }} ...${resto} /></span>`;
 }
 
+/** O bolão que marca a escolha. Fica atrás dos botões e desliza até o que está com aria-pressed. */
+export function Bolao() {
+  const ref = useRef(), antes = useRef(null), relogio = useRef();
+  const arrumar = () => {
+    const b = ref.current, pai = b?.parentElement;
+    if (!pai) return; // a tela fechou no meio do caminho
+    const alvo = [...pai.children].find((x) => x.getAttribute('aria-pressed') === 'true');
+    const de = antes.current;
+    antes.current = alvo ?? null;
+    b.hidden = !alvo;
+    if (!alvo) return;
+    const { offsetLeft: x, offsetTop: y, offsetWidth: largura, offsetHeight: altura } = alvo;
+    if (de !== alvo) {
+      if (de) { // só anda quando a escolha muda; ao abrir a tela ou girar o celular, já aparece no lugar
+        b.className = `bolao anda ${x < de.offsetLeft ? 'esquerda' : 'direita'}`;
+        clearTimeout(relogio.current);
+        relogio.current = setTimeout(() => { b.className = 'bolao'; }, 600);
+      }
+      if (pai.scrollWidth > pai.clientWidth) pai.scrollTo({ left: x - (pai.clientWidth - largura) / 2, behavior: de ? 'smooth' : 'auto' });
+    }
+    Object.assign(b.style, { left: `${x}px`, right: `${pai.clientWidth - x - largura}px`, top: `${y}px`, height: `${altura}px` });
+  };
+  useLayoutEffect(arrumar);
+  useEffect(() => {
+    const o = new ResizeObserver(arrumar);
+    o.observe(ref.current.parentElement);
+    for (const x of ref.current.parentElement.children) if (x !== ref.current) o.observe(x);
+    return () => { o.disconnect(); clearTimeout(relogio.current); };
+  }, []);
+  return html`<i class="bolao" ref=${ref} aria-hidden="true" />`;
+}
+
 export function Segmentos({ opcoes, valor, aoMudar, rotulo }) {
   return html`<div class="segmentos" role="group" aria-label=${rotulo}>
-    ${opcoes.map(([v, nome]) => html`<button type="button" key=${v} aria-pressed=${String(v === valor)} onClick=${() => aoMudar(v)}>${nome}</button>`)}
+    ${opcoes.map(([v, nome]) => html`<button type="button" key=${v} aria-pressed=${String(v === valor)} onClick=${() => aoMudar(v)}>${nome}</button>`)}<${Bolao} />
   </div>`;
 }
 

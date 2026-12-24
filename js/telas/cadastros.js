@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from '../../vendor/hooks.js';
-import { Botao, BotaoIcone, Cabeca, Campo, CampoDinheiro, confirmar, ErroForm, html, Icone, Interruptor, ir, Janela, Segmentos, usarComputador, usarFormulario, usarRota, Vazio } from '../ui.js';
+import { Bolao, Botao, BotaoIcone, Cabeca, Campo, CampoDinheiro, confirmar, ErroForm, html, Icone, Interruptor, ir, Janela, Segmentos, usarComputador, usarFormulario, usarRota, Vazio } from '../ui.js';
 import { aceita, contar, real, semAcento, TIPOS, UFS } from '../dominio.js';
 import { avisar, carregarCatalogo, gravar, gravarNaHora, tentar, usarDados } from '../loja.js';
 import { Perfil } from './menu.js';
@@ -68,7 +68,7 @@ export function Convenios() {
     <${Cabeca} titulo="Convênios" texto="Ligue os que você atende. Os desligados somem da tela Atendi, mas o histórico continua.">
       <${Botao} icone="plus" onClick=${() => setEditando({ nome: '' })}>Cadastrar convênio<//><//>
     <div class="busca"><${Icone} nome="magnifying-glass" /><input type="search" placeholder="Buscar pelo nome ou registro ANS" aria-label="Buscar convênio" value=${busca} onInput=${(e) => { setBusca(e.target.value); }} /></div>
-    ${tipos.length > 1 && html`<div class="fichas rolante" role="group" aria-label="Tipo de convênio"><button type="button" aria-pressed=${String(!tipo)} onClick=${() => setTipo('')}>Todos</button>${tipos.map((t) => html`<button type="button" key=${t} aria-pressed=${String(t === tipo)} onClick=${() => { setTipo(t === tipo ? '' : t); }}>${t}</button>`)}</div>`}
+    ${tipos.length > 1 && html`<div class="fichas rolante" role="group" aria-label="Tipo de convênio"><button type="button" aria-pressed=${String(!tipo)} onClick=${() => setTipo('')}>Todos</button>${tipos.map((t) => html`<button type="button" key=${t} aria-pressed=${String(t === tipo)} onClick=${() => { setTipo(t === tipo ? '' : t); }}>${t}</button>`)}<${Bolao} /></div>`}
     ${falha && html`<${ErroForm}>${falha}<//>`}
     ${busca.trim() && !existe && catalogo && html`<button type="button" class="adicionar" onClick=${() => adicionar(busca.trim())}><${Icone} nome="plus" />Cadastrar “${busca.trim()}” como novo convênio</button>`}
     <div class="duas-listas">

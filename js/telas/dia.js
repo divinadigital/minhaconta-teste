@@ -1,7 +1,7 @@
 // O calendário e a tela de um dia: o que foi atendido e o dinheiro ligado àquela data.
 import { useEffect, useMemo, useRef, useState } from '../../vendor/hooks.js';
 import { Botao, BotaoIcone, html, Icone, ir, usarComputador, usarRota, Vazio } from '../ui.js';
-import { competenciaDe, contar, diaDaSemana, diaPorExtenso, diaValido, marcasDosDias, mesLongo, pagamentosDoDia, real, somarDias, somarMeses } from '../dominio.js';
+import { competenciaDe, contar, diaDaSemana, diaPorExtenso, diaValido, marcasDosDias, mesLongo, pagamentosDoDia, real, somarDias, somarMeses, ultimoDia } from '../dominio.js';
 import { usarDados } from '../loja.js';
 import { apagarAnotacao, Editar, TURNOS } from './lancamentos.js';
 
@@ -22,7 +22,8 @@ export function Calendario() {
 
   const primeiro = `${mes}-01`;
   const inicio = somarDias(primeiro, -diaDaSemana(primeiro));
-  const dias = Array.from({ length: 42 }, (_, i) => somarDias(inicio, i)); // sempre 6 semanas, para nada pular ao trocar de mês
+  const semanas = Math.max(5, Math.ceil((diaDaSemana(primeiro) + Number(ultimoDia(mes).slice(8))) / 7));
+  const dias = Array.from({ length: semanas * 7 }, (_, i) => somarDias(inicio, i));
   const doMes = (x) => x && competenciaDe(x) === mes;
   const alcancavel = [foco, aberto, d.hoje].find(doMes) ?? primeiro; // a tecla Tab para em um dia só
   const andar = (e) => {
@@ -39,7 +40,7 @@ export function Calendario() {
     <header><strong aria-live="polite">${maiuscula(mesLongo(mes))}</strong>
       <button type="button" aria-label="Mês anterior" onClick=${() => setMes(somarMeses(mes, -1))}><${Icone} nome="caret-left" tam=${18} /></button>
       <button type="button" aria-label="Próximo mês" onClick=${() => setMes(somarMeses(mes, 1))}><${Icone} nome="caret-right" tam=${18} /></button></header>
-    <div class="cal-grade" ref=${grade} onKeyDown=${andar}>
+    <div class="cal-grade" style=${{ '--semanas': semanas }} ref=${grade} onKeyDown=${andar}>
       ${SEMANA.map((s, i) => html`<span key=${`s${i}`} aria-hidden="true">${s}</span>`)}
       ${dias.map((x) => {
         const m = marcas.get(x);
