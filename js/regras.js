@@ -31,6 +31,19 @@ export function inteiro(v, nome, { min = 0, max = 1e10, opcional = false } = {})
   if (!Number.isInteger(v) || v < min || v > max) recusar(`Valor inválido em ${nome}.`);
   return v;
 }
+/** CPF ou CNPJ com os dígitos conferidos. Devolve só os números e, no CNPJ novo, as letras. */
+export function lerDocumento(v) {
+  const t = String(v ?? '').toUpperCase().replace(/[^0-9A-Z]/g, '');
+  const digito = (n, maiorPeso) => { // soma as n primeiras posições; o peso desce até 2 e volta ao maior
+    let soma = 0;
+    for (let i = 0; i < n; i++) soma += (t.charCodeAt(i) - 48) * (((n - 1 - i) % (maiorPeso - 1)) + 2);
+    return String(soma % 11 < 2 ? 0 : 11 - (soma % 11));
+  };
+  const cpf = /^\d{11}$/.test(t) && !/^(.)\1+$/.test(t), cnpj = /^[0-9A-Z]{12}\d{2}$/.test(t) && !/^(.)\1+$/.test(t);
+  const n = cpf ? 9 : 12, peso = cpf ? 11 : 9;
+  if ((!cpf && !cnpj) || digito(n, peso) !== t[n] || digito(n + 1, peso) !== t[n + 1]) recusar('Confira o CPF ou CNPJ: algum número não bate.');
+  return t;
+}
 export function data(v, nome) {
   if (typeof v !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(v)) recusar(`Data inválida em ${nome}.`);
   const d = new Date(`${v}T00:00:00Z`);
@@ -72,16 +85,22 @@ export const lerLocais = (lista) => {
   if (lista.length > 60) recusar('São locais demais de uma vez só.');
   return lista;
 };
+const soObjetos = (lista) => lista.every((x) => x && typeof x === 'object' && !Array.isArray(x));
 /** Lista de até 300 itens, ou a recusa com o motivo. */
-export const lerLista = (lista, motivo) => (Array.isArray(lista) && lista.length && lista.length <= 300 ? lista : recusar(motivo));
+export const lerLista = (lista, motivo) => (Array.isArray(lista) && lista.length && lista.length <= 300 && soObjetos(lista) ? lista : recusar(motivo));
+/** O que veio em cada item do pagamento. Sem detalhe, a lista é vazia. */
+export const lerItens = (itens) => (Array.isArray(itens) ? (soObjetos(itens) ? itens.slice(0, 200) : recusar('Não entendi os itens desse pagamento.')) : []);
 export function lerAcao(corpo) {
   const chaves = lerLista(corpo.chaves, 'Escolha um repasse.');
   const quando = data(corpo.quando, 'data');
   const acao = umDe(corpo.acao, ACOES, 'ação');
   const valor = acao === 'recuperar' ? inteiro(corpo.valor, 'valor recuperado', { min: 1 }) : null;
   if (acao === 'recuperar' && chaves.length > 1) recusar('Registre a recuperação de um repasse por vez.');
-  return { chaves, quando, acao, valor };
+  // Criado no aparelho: se a resposta se perder no caminho e a pessoa tentar de novo, o valor não soma duas vezes.
+  const pedido = corpo.pedido == null ? null : temId(corpo.pedido) ? corpo.pedido : recusar('Pedido sem identificação.');
+  return { chaves, quando, acao, valor, pedido };
 }
-export const idDeLancamento = (id) => (/^[0-9a-f-]{36}$/.test(id ?? '') ? id : recusar('Lançamento sem identificação.'));
+const temId = (id) => typeof id === 'string' && /^[0-9a-f-]{36}$/.test(id);
+export const idDeLancamento = (id) => (temId(id) ? id : recusar('Lançamento sem identificação.'));
 
 export const EM_USO = 'Você já anotou atendimentos com esse cadastro. Desligue em vez de excluir, assim o histórico continua certo.';

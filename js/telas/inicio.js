@@ -1,8 +1,11 @@
 // Início: quanto falta chegar, o que dá para fazer e o que não pode passar.
-import { Botao, html, Icone, ir, Seletor } from '../ui.js';
+import { useState } from '../../vendor/hooks.js';
+import { Botao, html, Icone, ir, Seletor, Valor } from '../ui.js';
 import { Ajudante, Desenho, Frasco } from '../desenhos.js';
-import { agrupar, competenciaDe, contar, dataCurta, diasEntre, filtrar, mesesAte, ORDEM_PARTES, PARTES, real, realCurto, somarPartes } from '../dominio.js';
+import { DIAS_DE_AVISO, MEIOS } from '../planos.js';
+import { agrupar, chaveDoDeposito, competenciaDe, contar, dataCurta, diasEntre, faltaChegar, mesesAte, ORDEM_PARTES, PARTES, real, realCurto, somarComAbertos } from '../dominio.js';
 import { definir, usarDados, usarLoja } from '../loja.js';
+import { situacao } from './assinatura.js';
 
 const PERIODOS = [[1, 'Este mês'], [3, '3 meses'], [6, '6 meses'], [12, '12 meses']];
 
@@ -16,13 +19,15 @@ export const chamar = (nome) => nome.split(' ').slice(0, /^dra?\.?$/i.test(nome.
 export function Inicio() {
   const d = usarDados();
   const { filtros } = usarLoja();
+  const [aceso, setAceso] = useState(null); // a camada do frasco que a pessoa está apontando na lista
   if (!d.lancamentos.length) return html`<${PrimeirosPassos} d=${d} />`;
 
   const meses = mesesAte(competenciaDe(d.hoje), filtros.meses);
-  const s = somarPartes(filtrar(d.repassesCalculados, { de: meses[0], ate: meses.at(-1) }));
-  const falta = s.aReceber + s.atrasado + s.faltando;
+  const s = somarComAbertos(d.repassesCalculados, { de: meses[0], ate: meses.at(-1) });
+  const falta = faltaChegar(s);
   const camadas = ORDEM_PARTES.filter((p) => s[p] > 0).reverse(); // mesma ordem do frasco, de cima para baixo
-  const conferir = new Set(d.repassesCalculados.filter((r) => r.situacao === 'atrasado' && !r.cobrado).map((r) => `${r.localId}|${r.competencia}`)).size;
+  const letras = Math.max(...camadas.map((p) => realCurto(s[p]).length));
+  const conferir = new Set(d.repassesCalculados.filter((r) => r.situacao === 'atrasado' && !r.cobrado).map(chaveDoDeposito)).size;
   const cobrar = d.repassesCalculados.filter((r) => r.situacao === 'faltando' && !r.cobrado).length;
   const anotouHoje = d.lancamentos.filter((l) => l.data === d.hoje).reduce((t, l) => t + l.qtd, 0);
 
@@ -32,9 +37,9 @@ export function Inicio() {
       <section class="cofre" aria-label="Seu dinheiro">
         <header><h2>${falta ? 'Ainda falta chegar' : 'Está tudo na sua conta'}</h2>
           <${Seletor} rotulo="Período" valor=${filtros.meses} aoMudar=${(v) => definir({ filtros: { ...filtros, meses: Number(v), mes: null } })}>${PERIODOS.map(([n, t]) => html`<option key=${n} value=${n}>${t}</option>`)}<//></header>
-        <p class="numero">${realCurto(falta || s.recebido)}</p>
-        ${s.previsto > 0 ? html`<div class="cofre-corpo"><${Frasco} partes=${s} altura=${212} />
-          <ul>${camadas.map((p) => html`<li key=${p}><button type="button" onClick=${() => ir(rotaDaParte(p))}><i class=${`quadro p-${p}`} /><span>${PARTES[p].nome}<strong>${realCurto(s[p])}</strong></span><${Icone} nome="caret-right" tam=${16} /></button></li>`)}</ul></div>`
+        <p class="numero"><${Valor} centavos=${falta || s.recebido} formato=${realCurto} lembrar=${`${d.usuario.id} início`} /></p>
+        ${camadas.length > 0 ? html`<div class="cofre-corpo"><${Frasco} partes=${s} altura=${212} aceso=${aceso} lembrar=${`${d.usuario.id} início`} />
+          <ul>${camadas.map((p) => html`<li key=${p}><button type="button" onClick=${() => ir(rotaDaParte(p))} onPointerEnter=${(e) => e.pointerType === 'mouse' && setAceso(p)} onPointerLeave=${() => setAceso(null)}><i class=${`quadro p-${p}`} /><span>${PARTES[p].nome}<strong><${Valor} centavos=${s[p]} formato=${realCurto} letras=${letras} lembrar=${`${d.usuario.id} ${p}`} /></strong></span><${Icone} nome="caret-right" tam=${16} /></button></li>`)}</ul></div>`
           : html`<p>Nada anotado neste período.</p>`}
       </section>
 
@@ -43,7 +48,7 @@ export function Inicio() {
         <${Acao} rota="lancar" desenho="atendi" titulo="Atendi" texto=${anotouHoje ? `Hoje você já anotou ${anotouHoje}. Anotar mais` : 'Anotar as consultas e exames de hoje'} destaque />
         <${Acao} rota="repasses" desenho="recebi" titulo="Recebi" texto="Conferir se o pagamento veio certo" n=${conferir} />
         <${Acao} rota="faltando" desenho="faltou" titulo="Faltou" texto="Cobrar o que não pagaram" n=${cobrar} />
-        <a class="conte" href="#/assistente"><${Ajudante} /><span><strong>Prefere falar ou escrever?</strong><small>Conte o seu dia e eu anoto para você.</small></span><${Icone} nome="caret-right" tam=${18} /></a>
+        ${d.acesso.tem('assistente') && html`<a class="conte" href="#/assistente"><${Ajudante} /><span><strong>Prefere falar ou escrever?</strong><small>Conte o seu dia e eu anoto para você.</small></span><${Icone} nome="caret-right" tam=${18} /></a>`}
       </section>
     </div>
     <${NaoDeixePassar} d=${d} />
@@ -56,8 +61,23 @@ const Acao = ({ rota, desenho, titulo, texto, n, destaque }) => html`<a class=${
 
 /* ---------- o que precisa de atenção ---------- */
 
+/** Avisa antes de a pessoa ficar sem anotar. Com tudo já parado, quem avisa é a faixa do topo, em todas as telas. */
+function daAssinatura(d) {
+  const v = d.acesso, [titulo, texto] = situacao(d);
+  const recado = (titulo, texto, parte = 'aReceber', acao = 'Pagar') => ({ parte, ordem: -1, rota: 'assinatura', titulo, texto, acao });
+  if (v.fase === 'teste') return diasEntre(d.hoje, v.fim) < 3 ? recado(titulo, texto, 'aReceber', 'Ver planos') : null;
+  if (!['marcada', 'ativa', 'atrasada'].includes(v.fase)) return null;
+  if (v.aberto?.situacao === 'recusado') return recado('O cartão da assinatura foi recusado', 'Abra a cobrança para tentar de novo ou usar outro.', 'atrasado');
+  if (v.vence < d.hoje) return recado('O pagamento da assinatura não caiu', texto, 'atrasado');
+  const dias = diasEntre(d.hoje, v.vence), quando = dias > 1 ? `em ${dias} dias` : dias ? 'amanhã' : 'hoje';
+  if (v.fase === 'marcada') return dias < 3 ? recado(`O primeiro pagamento é até ${dataCurta(v.vence)}`, 'Pague para continuar anotando depois do teste.') : null;
+  if (!v.pagarAMao || dias > DIAS_DE_AVISO) return null;
+  return v.faltaCartao ? recado('Falta colocar o cartão da assinatura', `A cobrança de ${real(v.aberto.valor)} vence ${quando}.`)
+    : recado(`A assinatura vence ${quando}`, `São ${real(v.aberto.valor)}, no ${MEIOS[v.aberto.meio].curto}.`);
+}
+
 function NaoDeixePassar({ d }) {
-  const itens = [];
+  const itens = [daAssinatura(d)].filter(Boolean);
   for (const g of agrupar(d.repassesCalculados.filter((r) => r.situacao === 'faltando' && !r.cobrado), (r) => r.unidadeId)) {
     const limites = g.lista.map((r) => r.limiteContestacao).filter((x) => x && x >= d.hoje).sort();
     const dias = limites.length ? diasEntre(d.hoje, limites[0]) : null;
@@ -69,9 +89,10 @@ function NaoDeixePassar({ d }) {
   }
   if (!itens.length) return html`<p class="calmo tudo-em-dia"><${Icone} nome="check-circle" />Tudo em dia. Nada atrasado e nada para cobrar.</p>`;
   return html`<section class="fazer" aria-labelledby="nao-deixe"><h2 id="nao-deixe">Não deixe passar</h2>
-    <ul>${itens.sort((a, b) => a.ordem - b.ordem).slice(0, 3).map((i) => html`<li key=${i.titulo}><a href=${`#/${i.rota}`} class=${`tarefa p-${i.parte}`}>
-      <${Icone} nome=${i.parte === 'faltando' ? 'warning-circle' : 'clock'} tam=${28} /><span><strong>${i.titulo}</strong><small>${i.texto}</small></span><b>${i.acao}</b></a></li>`)}</ul></section>`;
+    <ul>${itens.sort((a, b) => a.ordem - b.ordem).slice(0, 3).map((i) => html`<li key=${i.titulo}><${Tarefa} ...${i} /></li>`)}</ul></section>`;
 }
+const Tarefa = ({ parte, rota, titulo, texto, acao }) => html`<a href=${`#/${rota}`} class=${`tarefa p-${parte}`}>
+  <${Icone} nome=${parte === 'faltando' ? 'warning-circle' : 'clock'} tam=${28} /><span><strong>${titulo}</strong><small>${texto}</small></span><b>${acao}</b></a>`;
 
 /* ---------- começo de conta ---------- */
 
@@ -82,9 +103,10 @@ function PrimeirosPassos({ d }) {
     [d.valores.length > 0, 'Diga quanto recebe por atendimento', 'Pode pular: eu pergunto o valor quando você anotar.', 'convenios', 'Informar valores'],
     [false, 'Anote o primeiro dia de atendimento', 'Leva menos de um minuto.', 'lancar', 'Anotar'],
   ];
-  const vez = passos.findIndex(([feito], i) => !feito && (i !== 2 || d.unidades.length === 0));
+  const vez = passos.findIndex(([feito], i) => !feito && (i !== 2 || d.unidades.length === 0)), assinatura = daAssinatura(d);
   return html`<div class="comeco">
-    <div class="comeco-ola"><${Ajudante} altura=${84} /><div><h1>${saudacao()}, ${chamar(d.usuario.nome)}</h1><p>Faltam poucos passos para começar. Vou com você.</p></div></div>
+    <div class="comeco-ola"><${Ajudante} altura=${104} cheio=${0.12 + passos.filter(([feito]) => feito).length * 0.22} /><div><h1>${saudacao()}, ${chamar(d.usuario.nome)}</h1><p>Faltam poucos passos para começar. Vou com você.</p></div></div>
+    ${assinatura && html`<div class="fazer"><${Tarefa} ...${assinatura} /></div>`}
     <ol class="folha recorte passos">${passos.map(([feito, titulo, texto, rota, botao], i) => html`<li key=${i} class=${feito ? 'feito' : i === vez ? 'vez' : ''}>
       <span class="passo-sinal">${feito ? html`<${Icone} nome="check" />` : i + 1}</span>
       <div><h2>${titulo}</h2><p>${texto}</p></div>

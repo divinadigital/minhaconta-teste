@@ -1,11 +1,27 @@
-import { useEffect, useState } from '../../vendor/hooks.js';
-import { Botao, Campo, ErroForm, html, Segmentos, usarFormulario } from '../ui.js';
+import { useState } from '../../vendor/hooks.js';
+import { Botao, Campo, ErroForm, html, Segmentos, trocarRota, usarFormulario, usarRota } from '../ui.js';
 import { Frasco } from '../desenhos.js';
 import { contar, hojeISO, real } from '../dominio.js';
-import { api, avisar, entrar } from '../loja.js';
+import { avisar, entrar, memoria, usarLoja, usarSobre } from '../loja.js';
+
+/** O link de um colega traz o código no endereço. Fica guardado até a conta ser criada, mesmo que a pessoa olhe o exemplo antes. */
+function usarConvite() {
+  const { busca } = usarRota();
+  const [codigo] = useState(() => {
+    const novo = /^[A-Z0-9]{4,12}$/i.test(busca.indicacao ?? '') ? busca.indicacao : '';
+    if (novo) memoria.guardar('mc.convite', novo);
+    return novo || memoria.ler('mc.convite', '');
+  });
+  return { codigo, criar: async (f) => { await entrar('contas', codigo ? { ...f, indicacao: codigo } : f); memoria.guardar('mc.convite', null); } };
+}
+const Convite = ({ codigo }) => codigo && html`<p class="aviso-fixo">Você veio pelo link de um colega. Se assinar, vocês dois ganham 1 mês grátis.</p>`;
+const verExemplo = () => { trocarRota('inicio'); return entrar('demo', { hoje: hojeISO() }); };
 
 export function Entrar() {
-  const [modo, setModo] = useState('criar');
+  const { sessaoVencida } = usarLoja();
+  const { tela } = usarRota();
+  const convite = usarConvite();
+  const [modo, setModo] = useState(sessaoVencida || tela === 'entrar' ? 'entrar' : 'criar');
   const { campo, enviar, ocupado, erro, setErro } = usarFormulario({ nome: '', email: '', senha: '', especialidade: '' });
   const demo = usarFormulario({});
   const sobre = usarSobre();
@@ -14,7 +30,9 @@ export function Entrar() {
     <${Fala} />
     <section class="entrada-form folha">
       <${Segmentos} rotulo="Entrar ou criar conta" valor=${modo} aoMudar=${(m) => { setModo(m); setErro(''); }} opcoes=${[['criar', 'Criar conta'], ['entrar', 'Já tenho conta']]} />
-      <form onSubmit=${enviar((f) => entrar(modo === 'criar' ? 'contas' : 'sessao', f))}>
+      ${sessaoVencida && html`<p class="aviso-fixo" role="status">Sua sessão venceu. Entre de novo; o que você anotou está guardado.</p>`}
+      ${modo === 'criar' && html`<${Convite} codigo=${convite.codigo} />`}
+      <form onSubmit=${enviar((f) => (modo === 'criar' ? convite.criar(f) : entrar('sessao', f)))}>
         ${modo === 'criar' && html`<${Campo} rotulo="Como quer ser chamado(a)"><input required maxlength="120" autocomplete="name" placeholder="Dra. Ana Souza" ...${campo('nome')} /><//>
           <${Campo} rotulo="Especialidade (opcional)"><input maxlength="120" ...${campo('especialidade')} /><//>`}
         <${Campo} rotulo="E-mail"><input required type="email" autocomplete="email" inputmode="email" ...${campo('email')} /><//>
@@ -28,7 +46,7 @@ export function Entrar() {
       ${sobre.demo && html`<div class="entrada-demo">
         <p>Quer olhar antes? Abra uma conta de exemplo, com dados inventados.</p>
         <${ErroForm}>${demo.erro}<//>
-        <${Botao} estilo="secundario" class="largo" ocupado=${demo.ocupado} onClick=${demo.enviar(() => entrar('demo', { hoje: hojeISO() }))}>Ver com dados de exemplo<//>
+        <${Botao} estilo="secundario" class="largo" ocupado=${demo.ocupado} onClick=${demo.enviar(verExemplo)}>Ver com dados de exemplo<//>
       </div>`}
     </section>
   </main>`;
@@ -43,16 +61,18 @@ const Fala = () => html`<section class="entrada-fala">
 
 /** Primeira tela da versão de teste: sem conta nem senha. */
 export function ComecarTeste() {
+  const convite = usarConvite();
   const exemplo = usarFormulario({});
   const { campo, enviar, ocupado, erro } = usarFormulario({ nome: '' });
   return html`<main class="entrada">
     <${Fala} />
     <section class="entrada-form folha">
       <h2>Experimente o app</h2>
+      <${Convite} codigo=${convite.codigo} />
       <p class="miudo">Esta é uma versão de teste. O que você anotar fica só neste navegador, e ninguém mais vê.</p>
       <${ErroForm}>${exemplo.erro}<//>
-      <${Botao} class="largo" ocupado=${exemplo.ocupado} onClick=${exemplo.enviar(() => entrar('demo', { hoje: hojeISO() }))}>Ver com dados de exemplo<//>
-      <form class="entrada-demo" onSubmit=${enviar((f) => entrar('contas', f))}>
+      <${Botao} class="largo" ocupado=${exemplo.ocupado} onClick=${exemplo.enviar(verExemplo)}>Ver com dados de exemplo<//>
+      <form class="entrada-demo" onSubmit=${enviar(convite.criar)}>
         <p>Ou comece do zero e cadastre suas unidades. Não escreva nome nem CPF de paciente.</p>
         <${Campo} rotulo="Como quer ser chamado(a)"><input required maxlength="120" autocomplete="name" placeholder="Dra. Ana Souza" ...${campo('nome')} /><//>
         <${ErroForm}>${erro}<//>
@@ -62,20 +82,13 @@ export function ComecarTeste() {
   </main>`;
 }
 
-/** Contato, política e conta de exemplo dependem de como o servidor foi configurado. */
-function usarSobre() {
-  const [sobre, setSobre] = useState({ suporte: '', privacidade: false, demo: true });
-  useEffect(() => { api('GET', 'sobre').then(setSobre, () => {}); }, []);
-  return sobre;
-}
-
 /** Aberta pelo link que o suporte envia. */
 export function NovaSenha({ token }) {
   const { campo, enviar, ocupado, erro } = usarFormulario({ senha: '' });
   return html`<main class="entrada so-form"><section class="entrada-form folha">
     <p class="marca"><${Marca} />MinhaConta</p>
     <h1>Escolha uma senha nova</h1>
-    <form onSubmit=${enviar(async (f) => { await entrar('senha', { token, senha: f.senha }); location.hash = '#/'; avisar('Senha trocada. Os outros aparelhos foram desconectados.'); })}>
+    <form onSubmit=${enviar(async (f) => { await entrar('senha', { token, senha: f.senha }); location.hash = '#/'; avisar('Senha trocada. Os outros aparelhos saíram e o WhatsApp precisa ser ligado de novo.'); })}>
       <${Campo} rotulo="Senha nova" ajuda="Pelo menos 8 caracteres."><input required type="password" minlength="8" autocomplete="new-password" ...${campo('senha')} /><//>
       <${ErroForm}>${erro}<//>
       <${Botao} tipo="submit" ocupado=${ocupado} class="largo">Salvar e entrar<//>

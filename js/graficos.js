@@ -1,10 +1,11 @@
 // Gráficos do painel. Uma cor por situação do dinheiro, igual em todo o app.
 import { useEffect, useRef, useState } from '../vendor/hooks.js';
 import { html, Icone } from './ui.js';
+import { usarChegada } from './movimento.js';
 import { escala, fatiasInteiras, mesCurto, mesLongo, ORDEM_PARTES, PARTES, porcento, real } from './dominio.js';
 
 const presentes = (partes) => ORDEM_PARTES.filter((p) => partes[p] > 0);
-const somaPartes = (partes) => ORDEM_PARTES.reduce((s, p) => s + partes[p], 0);
+export const somaPartes = (partes) => ORDEM_PARTES.reduce((s, p) => s + partes[p], 0);
 const compacto = (centavos) => {
   const v = centavos / 100;
   return v >= 1000 ? `R$ ${(v / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} mil` : `R$ ${v.toLocaleString('pt-BR')}`;
@@ -46,6 +47,7 @@ export function Regua({ partes, alta, escalaMax, rotulo, aoEscolher }) {
   const { alvo, ver } = usarDica();
   const total = somaPartes(partes);
   const [ref, largura] = usarMedida();
+  usarChegada(ref);
   const util = largura * (escalaMax ? total / escalaMax : 1);
   const inteiras = fatiasInteiras(presentes(partes).map((p) => partes[p]));
   const descricao = `${rotulo ? `${rotulo}: ` : ''}${presentes(partes).map((p) => `${PARTES[p].nome} ${real(partes[p])}`).join(', ') || 'sem valores'}`;
@@ -84,6 +86,7 @@ export function Quadro({ titulo, texto, tabela, controles, children }) {
 
 export function ColunasMes({ meses, escolhido, aoEscolher, altura = 220 }) {
   const [ref, largura] = usarMedida();
+  usarChegada(ref);
   const { alvo, ver } = usarDica();
   const eixo = escala(Math.max(...meses.map((m) => somaPartes(m))));
   const esq = 76, base = altura - 26, topo = 10;
@@ -103,14 +106,14 @@ export function ColunasMes({ meses, escolhido, aoEscolher, altura = 220 }) {
             onClick=${() => aoEscolher(m.competencia)} onKeyDown=${(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); aoEscolher(m.competencia); } }}
             ...${alvo(html`<${DicaPartes} titulo=${mesLongo(m.competencia)} partes=${m} />`)}>
           <rect class="toque" x=${esq + faixa * i} y=${topo} width=${faixa} height=${altura - topo} />
-          ${lista.map((p, k) => {
+          <g class="cresce" style=${{ '--i': i }}>${lista.map((p, k) => {
             const y1 = y(acumulado + m[p]), y0 = y(acumulado) - (k ? 2 : 0);
             acumulado += m[p];
             const alt = Math.max(0.5, y0 - y1);
             return k === lista.length - 1
               ? html`<path key=${p} class=${`marca p-${p}`} d=${topoRedondo(x, y1, barra, alt)} />`
               : html`<rect key=${p} class=${`marca p-${p}`} x=${x} y=${y1} width=${barra} height=${alt} />`;
-          })}
+          })}</g>
           <text class=${`rotulo ${escolhido === m.competencia ? 'forte' : ''}`} x=${x + barra / 2} y=${altura - 8} text-anchor="middle">${mesCurto(m.competencia)}</text>
         </g>`;
       })}
@@ -125,6 +128,7 @@ function topoRedondo(x, y, l, a) {
 
 export function ColunasSimples({ pontos, formato, rotulo, altura = 180 }) {
   const [ref, largura] = usarMedida();
+  usarChegada(ref);
   const { alvo, ver } = usarDica();
   const eixo = escala(Math.max(...pontos.map((p) => p.valor)), 3);
   const esq = 40, base = altura - 26, topo = 20;
@@ -139,7 +143,7 @@ export function ColunasSimples({ pontos, formato, rotulo, altura = 180 }) {
         const x = esq + faixa * i + (faixa - barra) / 2;
         return html`<g key=${p.chave} class="coluna" tabindex="0" role="img" aria-label=${`${p.titulo}: ${formato(p.valor)}`} ...${alvo(html`<strong>${formato(p.valor)}</strong><span>${p.titulo}</span>${p.extra && html`<span>${p.extra}</span>`}`)}>
           <rect class="toque" x=${esq + faixa * i} y=${topo} width=${faixa} height=${altura - topo} />
-          ${p.valor > 0 && html`<path class="marca serie" d=${topoRedondo(x, y(p.valor), barra, base - y(p.valor))} />`}
+          ${p.valor > 0 && html`<path class="marca serie cresce" style=${{ '--i': i }} d=${topoRedondo(x, y(p.valor), barra, base - y(p.valor))} />`}
           ${i === maior && p.valor > 0 && html`<text class="rotulo forte" x=${x + barra / 2} y=${y(p.valor) - 6} text-anchor="middle">${p.valor.toLocaleString('pt-BR')}</text>`}
           <text class="rotulo" x=${x + barra / 2} y=${altura - 8} text-anchor="middle">${p.nome}</text></g>`;
       })}</svg>`}${ver}</div>`;
@@ -148,11 +152,12 @@ export function ColunasSimples({ pontos, formato, rotulo, altura = 180 }) {
 /* ---------- barras de taxa ---------- */
 
 export function BarrasTaxa({ linhas }) {
-  const { alvo, ver } = usarDica();
+  const { alvo, ver } = usarDica(), ref = useRef();
+  usarChegada(ref);
   const maximo = Math.max(...linhas.map((l) => l.taxa), 0.01);
-  return html`<ul class="taxas">${linhas.map((l) => html`<li key=${l.chave} tabindex="0" ...${alvo(html`<strong>${porcento(l.taxa)} a menos</strong><span>${l.nome}</span><span>Veio faltando ${real(l.faltou)} de ${real(l.base)}</span>`)}>
+  return html`<ul class="taxas" ref=${ref}>${linhas.map((l, i) => html`<li key=${l.chave} tabindex="0" ...${alvo(html`<strong>${porcento(l.taxa)} a menos</strong><span>${l.nome}</span><span>Veio faltando ${real(l.faltou)} de ${real(l.base)}</span>`)}>
     <span class="taxa-nome">${l.nome}</span>
-    <span class="taxa-linha"><span class="taxa-barra" style=${{ width: `${(l.taxa / maximo) * 78}%` }} /><span class="taxa-valor">${porcento(l.taxa)}</span></span>
+    <span class="taxa-linha"><span class="taxa-barra" style=${{ width: `${(l.taxa / maximo) * 78}%`, '--i': i }} /><span class="taxa-valor">${porcento(l.taxa)}</span></span>
   </li>`)}${ver}</ul>`;
 }
 

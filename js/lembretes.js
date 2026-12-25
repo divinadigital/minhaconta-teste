@@ -1,12 +1,12 @@
 // Lembretes: decide o que vale avisar hoje e escreve o texto. No máximo uma mensagem por dia.
 // O servidor usa para enviar pelo WhatsApp; o app usa para mostrar como o aviso chega.
-import { agrupar, competenciaDe, contar, dataCurta, diasEntre, filtrar, mesLongo, montarRepasses, real, somarDias, somarPartes } from './dominio.js';
+import { agrupar, competenciaDe, contar, dataCurta, diasEntre, filtrar, mesLongo, montarRepasses, real, somarDias, somarMeses, somarPartes } from './dominio.js';
 
 export const TIPOS_LEMBRETE = [
   ['prazo', 'Prazo para cobrar', 'Quando faltam 5 dias e quando falta 1 dia.'],
   ['pagamento', 'Pagamento que não caiu', 'No dia seguinte ao combinado e dez dias depois.'],
   ['anotar', 'Anotar o dia', 'Só nos dias em que você costuma atender e ainda não anotou.'],
-  ['resumo', 'Resumo do mês', 'No primeiro dia de cada mês.'],
+  ['resumo', 'Resumo do mês', 'No começo de cada mês.'],
 ];
 
 /** Dia da semana em que o médico costuma atender: 3 ou mais das últimas 6 semanas. */
@@ -41,13 +41,15 @@ export function avisosDoDia({ dados, hoje, enviados = new Set() }) {
       avisos.push({ tipo: 'pagamento', chave: `pagamento|${g.chave}|${ultimo}|${passou >= 10 ? 10 : 1}`, ordem: 10 + passou / 1000, unidadeId: g.chave, texto: `${valor} de ${nome(g.chave)} deveriam ter caído até ${dataCurta(ultimo)}. Caiu na sua conta?`, modelo: ['mc_pagamento', [valor, nome(g.chave), dataCurta(ultimo)]] });
     }
   }
-  if (quero.resumo && hoje.endsWith('-01')) {
-    const mes = competenciaDe(somarDias(hoje, -1));
+  if (quero.resumo && Number(hoje.slice(8)) <= 5) { // no dia 1º pode não caber, se houver muitos atrasos
+    const mes = somarMeses(competenciaDe(hoje), -1);
     const s = somarPartes(filtrar(montarRepasses(dados, hoje), { de: mes, ate: mes }));
     if (s.qtd) avisos.push({ tipo: 'resumo', chave: `resumo|${mes}`, ordem: 20, texto: `Em ${mesLongo(mes)} você fez ${contar(s.qtd, 'atendimento', 'atendimentos')}, que somam ${real(s.previsto)}.`, modelo: ['mc_resumo', [mesLongo(mes), String(s.qtd), real(s.previsto)]] });
   }
-  if (quero.anotar && !dados.lancamentos.some((l) => l.data === hoje) && costumaAtender(dados.lancamentos, hoje)) {
-    avisos.push({ tipo: 'anotar', chave: `anotar|${hoje}`, ordem: 30, texto: 'Hoje costuma ser dia de atendimento e você ainda não anotou nada. O que você fez?', modelo: ['mc_anotar', []] });
+  const dia = quero.hora < 14 ? somarDias(hoje, -1) : hoje; // de manhã, pergunta do dia que já terminou
+  if (quero.anotar && !dados.lancamentos.some((l) => l.data === dia) && costumaAtender(dados.lancamentos, dia)) {
+    const [texto, modelo] = dia < hoje ? ['Ontem costuma ser dia de atendimento e você não anotou nada. O que você fez?', 'mc_anotar_ontem'] : ['Hoje costuma ser dia de atendimento e você ainda não anotou nada. O que você fez?', 'mc_anotar'];
+    avisos.push({ tipo: 'anotar', chave: `anotar|${dia}`, ordem: 30, texto, modelo: [modelo, []] });
   }
   return avisos.filter((a) => !enviados.has(a.chave)).sort((a, b) => a.ordem - b.ordem);
 }
@@ -64,8 +66,12 @@ export function mensagemDoDia({ dados, hoje, enviados, estado }) {
   if (opcoes.length > 1) for (const o of opcoes) o.nome = `Cobrar ${o.detalhe}`;
   const texto = avisos.length === 1 ? avisos[0].texto : ['Seus avisos de hoje:', '', ...avisos.map((a) => `• ${a.texto}`)].join('\n');
   const convite = avisos.some((a) => a.tipo === 'pagamento') ? '\n\nSe caiu, me conte. Por exemplo: "caiu 4.500 do Hospital Central".' : '';
+  // O que um "sim", um "não" ou um "5 consultas" depois do aviso quer dizer. No meio de uma anotação, a pergunta dela continua valendo.
+  const [{ tipo, chave, modelo: [modelo] }] = avisos;
+  const anotando = ['atendi', 'pagar'].includes(estado?.rascunho?.tipo); // "já enviou a cobrança?" não segura o "sim" do aviso
+  const espera = anotando ? estado.espera : tipo === 'pagamento' ? 'caiu' : modelo === 'mc_anotar_ontem' ? 'ontem' : null;
   return {
     chaves: avisos.map((a) => a.chave), modelo: avisos[0].modelo, texto: texto + convite, opcoes,
-    estado: { rascunho: null, ultimos: null, ...estado, n, espera: null, opcoes },
+    estado: { rascunho: null, ultimos: null, ...estado, n, espera, opcoes: estado?.rascunho ? [...(estado.opcoes ?? []), ...opcoes] : opcoes, lembrados: avisos.filter((a) => a.tipo === 'pagamento').map((a) => a.unidadeId), ontem: modelo === 'mc_anotar_ontem' ? chave.slice(7) : null },
   };
 }

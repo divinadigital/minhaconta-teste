@@ -1,23 +1,26 @@
 // Meus números: os gráficos e filtros para quem quer olhar com calma.
 import { useState } from '../../vendor/hooks.js';
 import { Cabeca, html, Icone, ir, Segmentos, Seletor, usarComputador, Vazio } from '../ui.js';
-import { BarrasTaxa, ColunasMes, ColunasSimples, Legenda, Quadro, Regua } from '../graficos.js';
-import { agrupar, competenciaDe, contar, diasEntre, filtrar, mesCurto, mesesAte, mesLongo, ORDEM_PARTES, PARTES, partesVazias, porcento, real, realCurto, somarPartes, TIPOS, UFS } from '../dominio.js';
+import { BarrasTaxa, ColunasMes, ColunasSimples, Legenda, Quadro, Regua, somaPartes } from '../graficos.js';
+import { agrupar, competenciaDe, contar, diasEntre, faltaChegar, filtrar, mesCurto, mesesAte, mesLongo, ORDEM_PARTES, PARTES, partesVazias, porcento, real, realCurto, somarMeses, somarPartes, TIPOS, UFS } from '../dominio.js';
 import { definir, usarDados, usarLoja } from '../loja.js';
+import { NoPlano } from './assinatura.js';
 import { rotaDaParte } from './inicio.js';
 
 const PERIODOS = [[1, 'Este mês'], [3, '3 meses'], [6, '6 meses'], [12, '12 meses']];
 
 export function Numeros() {
-  const d = usarDados();
-  const { filtros } = usarLoja();
-  if (!d.lancamentos.length) return html`<${Vazio} titulo="Ainda não há números" acao=${html`<a class="botao principal" href="#/lancar"><span>Anotar atendimentos</span></a>`}>Os gráficos aparecem depois que você anota os primeiros atendimentos.<//>`;
+  const d = usarDados(), loja = usarLoja(), completo = d.acesso.tem('graficos');
+  const filtros = completo ? loja.filtros : { ...loja.filtros, unidadeId: '', convenioId: '', uf: '' };
+  if (!d.lancamentos.length) return html`<${Cabeca} titulo="Meus números" /><${Vazio} arte="calculadora" titulo="Ainda não há números" acao=${html`<a class="botao principal" href="#/lancar"><span>Anotar atendimentos</span></a>`}>Os gráficos aparecem depois que você anota os primeiros atendimentos.<//>`;
 
   const filtrarPor = (x) => definir({ filtros: { ...filtros, ...x } });
   const meses = mesesAte(competenciaDe(d.hoje), filtros.meses);
   const semMes = filtrar(d.repassesCalculados, { ...filtros, de: meses[0], ate: meses.at(-1) }, d.nomes.uf);
   const lista = filtros.mes ? semMes.filter((r) => r.competencia === filtros.mes) : semMes;
   const s = somarPartes(lista);
+  // O Início soma tudo o que está em aberto, por mais antigo que seja. Aqui vale só o período: o que ficou de antes é dito à parte.
+  const deAntes = filtros.mes ? null : somarPartes(filtrar(d.repassesCalculados, { ...filtros, ate: somarMeses(meses[0], -1) }, d.nomes.uf));
   const ufs = [...new Set([...d.mapas.locais.values()].map((l) => l.uf))].sort((a, b) => UFS.indexOf(a) - UFS.indexOf(b));
   const temFiltro = filtros.unidadeId || filtros.convenioId || filtros.uf || filtros.mes;
   const periodo = filtros.mes ? mesLongo(filtros.mes) : filtros.meses === 1 ? mesLongo(meses[0]) : `últimos ${filtros.meses} meses`;
@@ -27,9 +30,9 @@ export function Numeros() {
     <${Cabeca} titulo="Meus números" texto="Quanto você produziu, quanto chegou e onde está a diferença." />
     <div class="filtros" role="group" aria-label="Filtros do painel">
       <${Seletor} rotulo="Período" valor=${filtros.meses} aoMudar=${(v) => filtrarPor({ meses: Number(v), mes: null })}>${PERIODOS.map(([n, t]) => html`<option key=${n} value=${n}>${t}</option>`)}<//>
-      <${Seletor} rotulo="Unidade" valor=${filtros.unidadeId} ativo=${filtros.unidadeId} aoMudar=${(v) => filtrarPor({ unidadeId: v })}><option value="">Todas as unidades</option>${d.unidades.map((u) => html`<option key=${u.id} value=${u.id}>${u.nome}</option>`)}<//>
-      <${Seletor} rotulo="Convênio" valor=${filtros.convenioId} ativo=${filtros.convenioId} aoMudar=${(v) => filtrarPor({ convenioId: v })}><option value="">Todos os convênios</option>${d.convenios.map((c) => html`<option key=${c.id} value=${c.id}>${c.nome}</option>`)}<//>
-      ${ufs.length > 1 && html`<${Seletor} rotulo="Estado" valor=${filtros.uf} ativo=${filtros.uf} aoMudar=${(v) => filtrarPor({ uf: v })}><option value="">Todos os estados</option>${ufs.map((u) => html`<option key=${u} value=${u}>${u}</option>`)}<//>`}
+      ${completo && html`<${Seletor} rotulo="Unidade" valor=${filtros.unidadeId} ativo=${filtros.unidadeId} aoMudar=${(v) => filtrarPor({ unidadeId: v })}><option value="">Todas as unidades</option>${d.unidades.map((u) => html`<option key=${u.id} value=${u.id}>${u.nome}</option>`)}<//>
+      <${Seletor} rotulo="Convênio" valor=${filtros.convenioId} ativo=${filtros.convenioId} aoMudar=${(v) => filtrarPor({ convenioId: v })}><option value="">Todos os convênios</option>${d.convenios.map((c) => html`<option key=${c.id} value=${c.id}>${c.nome}</option>`)}<//>`}
+      ${completo && ufs.length > 1 && html`<${Seletor} rotulo="Estado" valor=${filtros.uf} ativo=${filtros.uf} aoMudar=${(v) => filtrarPor({ uf: v })}><option value="">Todos os estados</option>${ufs.map((u) => html`<option key=${u} value=${u}>${u}</option>`)}<//>`}
       ${temFiltro && html`<button type="button" class="limpar" onClick=${() => filtrarPor({ unidadeId: '', convenioId: '', uf: '', mes: null })}>Limpar filtros</button>`}
     </div>
 
@@ -40,18 +43,20 @@ export function Numeros() {
         ${s.previsto > 0 && html`<${Regua} partes=${s} alta rotulo="Divisão do valor" aoEscolher=${abrir} />`}
         <ul class="partes">${ORDEM_PARTES.filter((p) => s[p] > 0).map((p) => html`<li key=${p}><button type="button" onClick=${() => abrir(p)}>
           <i class=${`quadro p-${p}`} /><span><strong>${PARTES[p].nome}</strong><small>${PARTES[p].ajuda}</small></span><b>${real(s[p])}</b><${Icone} nome="caret-right" tam=${14} /></button></li>`)}</ul>
+        ${deAntes && faltaChegar(deAntes) > 0 && html`<p class="de-antes">De meses anteriores, ainda falta chegar <strong>${real(faltaChegar(deAntes))}</strong>.${deAntes.faltando + deAntes.atrasado > 0 && html` <a href="#/faltando">Ver em Faltou</a>`}</p>`}
       </section>
       <${Proximos} lista=${lista} d=${d} />
     </div>
 
     <div class="folha recorte painel">
       <${MesAMes} meses=${meses} lista=${semMes} escolhido=${filtros.mes} aoEscolher=${(m) => filtrarPor({ mes: filtros.mes === m ? null : m })} />
-      <div class="par">
+      ${completo && html`<div class="par">
         <${Comparar} lista=${lista} d=${d} />
         <${QuemPagaMenos} lista=${lista} d=${d} />
-      </div>
+      </div>`}
       <${Producao} d=${d} meses=${meses} filtros=${filtros} />
     </div>
+    ${!completo && html`<${NoPlano} recurso="graficos" arte="calculadora" titulo="Veja quem paga menos e quem demora mais">No Completo, os gráficos comparam cada lugar, convênio e estado, e você filtra o que quiser.<//>`}
   </div>`;
 }
 
@@ -62,7 +67,7 @@ function MesAMes({ meses, lista, escolhido, aoEscolher }) {
   const linhas = meses.map((m) => ({ competencia: m, ...partesVazias(), ...somarPartes(lista.filter((r) => r.competencia === m)) }));
   const usadas = ORDEM_PARTES.filter((p) => linhas.some((l) => l[p] > 0));
   return html`<${Quadro} titulo="Mês a mês" texto=${escolhido ? `Mostrando só ${mesLongo(escolhido)}. Toque de novo para voltar.` : 'Pelo mês em que você atendeu. Toque em um mês para ver só ele.'}
-    tabela=${{ cabeca: ['Mês', ...usadas.map((p) => PARTES[p].nome), 'Total'], linhas: linhas.map((l) => [mesLongo(l.competencia), ...usadas.map((p) => real(l[p])), real(l.previsto)]) }}>
+    tabela=${{ cabeca: ['Mês', ...usadas.map((p) => PARTES[p].nome), 'Total'], linhas: linhas.map((l) => [mesLongo(l.competencia), ...usadas.map((p) => real(l[p])), real(somaPartes(l))]) }}>
     <${Legenda} partes=${usadas} />
     <${ColunasMes} altura=${computador ? 320 : 220} meses=${linhas} escolhido=${escolhido} aoEscolher=${aoEscolher} />
   <//>`;
@@ -83,13 +88,14 @@ function Comparar({ lista, d }) {
   const [aberto, setAberto] = useState(null);
   const chaves = { unidade: (r) => r.unidadeId, convenio: (r) => r.convenioId, uf: (r) => d.nomes.uf(r.localId) };
   const nome = { unidade: d.nomes.unidade, convenio: d.nomes.convenio, uf: (x) => x || 'Sem estado' }[por];
-  const grupos = agrupar(lista, chaves[por]);
-  const maximo = grupos[0]?.previsto || 1;
+  // A barra soma as partes: quando veio a mais, ela passa do esperado e continua cabendo.
+  const grupos = agrupar(lista, chaves[por]).sort((a, b) => somaPartes(b) - somaPartes(a));
+  const maximo = grupos.length ? somaPartes(grupos[0]) || 1 : 1;
   const usadas = ORDEM_PARTES.filter((p) => grupos.some((g) => g[p] > 0));
-  const linha = (g, titulo, sub) => html`<span class="compara-nome">${titulo}</span><span class="compara-valor">${realCurto(g.previsto)}</span><${Regua} partes=${g} escalaMax=${maximo} rotulo=${titulo} />${sub}`;
+  const linha = (g, titulo, sub) => html`<span class="compara-nome">${titulo}</span><span class="compara-valor">${realCurto(somaPartes(g))}</span><${Regua} partes=${g} escalaMax=${maximo} rotulo=${titulo} />${sub}`;
   return html`<${Quadro} titulo="Onde está o seu dinheiro" texto=${por === 'unidade' ? 'Toque na unidade para separar por cidade.' : 'O tamanho da barra é o total produzido.'}
     controles=${html`<${Segmentos} rotulo="Comparar por" valor=${por} aoMudar=${(v) => { setPor(v); setAberto(null); }} opcoes=${[['unidade', 'Unidade'], ['convenio', 'Convênio'], ['uf', 'Estado']]} />`}
-    tabela=${{ cabeca: ['Nome', ...usadas.map((p) => PARTES[p].nome), 'Total'], linhas: grupos.map((g) => [nome(g.chave), ...usadas.map((p) => real(g[p])), real(g.previsto)]) }}>
+    tabela=${{ cabeca: ['Nome', ...usadas.map((p) => PARTES[p].nome), 'Total'], linhas: grupos.map((g) => [nome(g.chave), ...usadas.map((p) => real(g[p])), real(somaPartes(g))]) }}>
     <${Legenda} partes=${usadas} />
     <ul class="compara">${grupos.map((g) => {
       const locais = por === 'unidade' && aberto === g.chave ? agrupar(g.lista, (r) => r.localId) : [];
@@ -110,7 +116,7 @@ function QuemPagaMenos({ lista, d }) {
   return html`<${Quadro} titulo="Quem mais paga a menos" texto="Parte do valor conferido que veio faltando, antes de você cobrar."
     tabela=${linhas.length ? { cabeca: ['Convênio', 'Veio faltando', 'De', 'Taxa'], linhas: linhas.map((l) => [l.nome, real(l.faltou), real(l.base), porcento(l.taxa)]) } : null}>
     ${linhas.length ? html`<${BarrasTaxa} linhas=${linhas} />` : html`<p class="calmo"><${Icone} nome="check-circle" />Nenhum pagamento conferido veio menor.</p>`}
-    ${recuperado > 0 && html`<p class="nota-boa"><${Icone} nome="hand-coins" /><span>Cobrando, você já recuperou <strong>${real(recuperado)}</strong>.</span></p>`}
+    ${recuperado > 0 && html`<p class="nota-boa"><${Icone} nome="hand-coins" /><span>Cobrando, você recuperou <strong>${real(recuperado)}</strong> nesse período.</span></p>`}
   <//>`;
 }
 

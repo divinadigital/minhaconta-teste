@@ -99,9 +99,9 @@ export const diaPorExtenso = (iso, hoje = iso) => `${DIAS[diaDaSemana(iso)]}, ${
 export const diaValido = (t) => (/^20\d\d-\d\d-\d\d$/.test(t ?? '') && !Number.isNaN(utc(t)) && somarDias(t, 0) === t ? t : null);
 export const contar = (n, um, varios) => `${n.toLocaleString('pt-BR')} ${n === 1 ? um : varios}`;
 
-/** "1.234,56", "1234,5", "R$ 90" ou "90.50" viram centavos. Texto inválido vira null. */
+/** "1.234,56", "1234,5", "R$ 90", "+R$ 90" (como o banco mostra) ou "90.50" viram centavos. Texto inválido vira null. */
 export function lerDinheiro(texto) {
-  let t = String(texto ?? '').replace(/[R$\s]/g, '');
+  let t = String(texto ?? '').replace(/[R$\s]/g, '').replace(/^\+/, '');
   if (!t) return null;
   if (t.includes(',')) t = t.replace(/\./g, '').replace(',', '.');
   else if (/^\d{1,3}(\.\d{3})+$/.test(t)) t = t.replace(/\./g, '');
@@ -110,6 +110,12 @@ export function lerDinheiro(texto) {
 }
 export const dinheiroParaCampo = (centavos) =>
   centavos == null ? '' : (centavos / 100).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+/** Número para o link do WhatsApp: só dígitos e com o 55 na frente. "(019) 99999-0000" e "+55 19 99999-0000" dão no mesmo. */
+export function numeroWhatsapp(texto) {
+  const n = String(texto ?? '').replace(/\D/g, '').replace(/^0+/, '').replace(/^550+/, '55');
+  return n && n.length <= 11 ? `55${n}` : n;
+}
 
 export const semAcento = (t) => String(t).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 
@@ -126,9 +132,14 @@ export function valorCombinado(valores, { unidadeId, localId, convenioId, proced
   return valor;
 }
 
+/** Contagem que muda de lugar: as quantidades continuam; o valor digitado era do lugar antigo e sai. */
+export const soContagem = (linhas) => Object.fromEntries(Object.entries(linhas).map(([k, { valor, definir, ...resto }]) => [k, resto]));
+
 /* ---------- repasses ---------- */
 
 export const chaveRepasse = (x) => [x.unidadeId, x.localId, x.convenioId, x.competencia].join('_');
+/** O que cai junto na conta: mesmo mês, mesmo lugar e mesmo dia combinado. */
+export const chaveDoDeposito = (r) => `${r.competencia}|${r.localId}|${r.vencimento}`;
 
 /** Convênio ligado vale em toda unidade, a não ser onde o médico desligou. */
 export const aceita = (unidade, convenioId) => unidade.convenios.find((c) => c.convenioId === convenioId)?.ativo ?? true;
@@ -142,6 +153,7 @@ export function prazoDias(unidade, convenioId) {
 /**
  * Junta a produção lançada em repasses: um por unidade, local, convênio e mês.
  * O esperado sai sempre dos lançamentos; o pago sai da conferência do médico.
+ * O que foi atendido depois de o pagamento cair, no mesmo mês, ainda pode chegar até o vencimento.
  */
 export function montarRepasses(dados, hoje = hojeISO()) {
   const unidades = new Map(dados.unidades.map((u) => [u.id, u]));
@@ -154,57 +166,76 @@ export function montarRepasses(dados, hoje = hojeISO()) {
     return mapa.get(chave);
   };
 
+  for (const reg of dados.repasses) abrir(reg).registro = reg;
   for (const l of dados.lancamentos) {
     const r = abrir({ ...l, competencia: competenciaDe(l.data) });
-    const item = r.itens.get(l.procedimentoId) ?? { procedimentoId: l.procedimentoId, qtd: 0, previsto: 0 };
+    const item = r.itens.get(l.procedimentoId) ?? { ...itemVazio, procedimentoId: l.procedimentoId };
     item.qtd += l.qtd;
     item.previsto += l.qtd * l.valorUnit;
+    if (r.registro?.recebidoEm && l.data > r.registro.recebidoEm) {
+      item.qtdDepois += l.qtd;
+      item.previstoDepois += l.qtd * l.valorUnit;
+    }
     r.itens.set(l.procedimentoId, item);
   }
-  for (const reg of dados.repasses) abrir(reg).registro = reg;
 
   return [...mapa.values()].map((r) => fecharRepasse(r, unidades.get(r.unidadeId), hoje));
 }
+const itemVazio = { qtd: 0, previsto: 0, qtdDepois: 0, previstoDepois: 0 };
 
 function fecharRepasse(r, unidade, hoje) {
   const reg = r.registro;
   const recebeu = Boolean(reg?.recebidoEm);
   const porTotal = recebeu && reg.totalPago != null;
   const pagos = new Map((reg?.itens ?? []).map((i) => [i.procedimentoId, i]));
-  for (const id of pagos.keys()) if (!r.itens.has(id)) r.itens.set(id, { procedimentoId: id, qtd: 0, previsto: 0 });
+  for (const id of pagos.keys()) if (!r.itens.has(id)) r.itens.set(id, { ...itemVazio, procedimentoId: id });
+  const vencimento = somarDias(ultimoDia(r.competencia), prazoDias(unidade, r.convenioId));
+  const noPrazo = hoje <= vencimento;
+  /** Divide o que não veio: o que foi atendido depois do pagamento ainda está no prazo; o resto falta de verdade. */
+  const dividir = (previsto, pago, depois) => {
+    const naoVeio = Math.max(0, previsto - pago), aindaVem = noPrazo ? Math.min(naoVeio, depois) : 0;
+    return { faltou: naoVeio - aindaVem, aindaVem };
+  };
 
   const itens = [...r.itens.values()].map((i) => {
     const p = pagos.get(i.procedimentoId);
     const qtdPaga = recebeu && !porTotal ? p?.qtdPaga ?? 0 : null;
     const pago = recebeu && !porTotal ? p?.valorPago ?? 0 : null;
-    return { ...i, valorUnit: i.qtd ? Math.round(i.previsto / i.qtd) : 0, qtdPaga, pago, faltou: pago == null ? 0 : Math.max(0, i.previsto - pago) };
+    return {
+      ...i, ...(noPrazo ? {} : { qtdDepois: 0, previstoDepois: 0 }), valorUnit: i.qtd ? Math.round(i.previsto / i.qtd) : 0, qtdPaga, pago,
+      ...(pago == null ? { faltou: 0, aindaVem: 0 } : dividir(i.previsto, pago, i.previstoDepois)),
+    };
   });
 
-  const qtd = itens.reduce((s, i) => s + i.qtd, 0);
-  const previsto = itens.reduce((s, i) => s + i.previsto, 0);
-  const pago = !recebeu ? 0 : porTotal ? reg.totalPago : itens.reduce((s, i) => s + i.pago, 0);
-  const faltouNoInicio = !recebeu ? 0 : porTotal ? Math.max(0, previsto - pago) : itens.reduce((s, i) => s + i.faltou, 0);
+  const somar = (campo) => itens.reduce((s, i) => s + i[campo], 0);
+  const qtd = somar('qtd'), previsto = somar('previsto');
+  const atendidoDepois = [...r.itens.values()].reduce((s, i) => s + i.previstoDepois, 0);
+  const pago = !recebeu ? 0 : porTotal ? reg.totalPago : somar('pago');
+  const { faltou: faltouNoInicio, aindaVem } = !recebeu ? { faltou: 0, aindaVem: 0 } : porTotal ? dividir(previsto, pago, atendidoDepois) : { faltou: somar('faltou'), aindaVem: somar('aindaVem') };
   const recuperado = Math.min(reg?.recuperado ?? 0, faltouNoInicio);
   const emAberto = faltouNoInicio - recuperado;
   const encerrado = reg?.situacao === 'encerrado';
-  const vencimento = somarDias(ultimoDia(r.competencia), prazoDias(unidade, r.convenioId));
   const nadaAReceber = !recebeu && previsto === 0; // só retornos gratuitos, por exemplo
-  const venceu = !recebeu && previsto > 0 && hoje > vencimento;
+  const venceu = !recebeu && previsto > 0 && !noPrazo;
 
   const partes = {
     recebido: pago + recuperado,
-    aReceber: !recebeu && !venceu ? previsto : 0,
+    aReceber: recebeu ? aindaVem : venceu ? 0 : previsto,
     atrasado: venceu ? previsto : 0,
     faltando: recebeu && !encerrado ? emAberto : 0,
     perdido: recebeu && encerrado ? emAberto : 0,
   };
-  const situacao = nadaAReceber ? 'recebido' : !recebeu ? (venceu ? 'atrasado' : 'aReceber') : partes.faltando > 0 ? 'faltando' : partes.perdido > 0 ? 'perdido' : 'recebido';
-  const limiteContestacao = recebeu && unidade?.prazoContestacaoDias ? somarDias(reg.recebidoEm, unidade.prazoContestacaoDias) : null;
+  const situacao = nadaAReceber ? 'recebido' : !recebeu ? (venceu ? 'atrasado' : 'aReceber')
+    : partes.faltando > 0 ? 'faltando' : partes.perdido > 0 ? 'perdido' : aindaVem > 0 ? 'aReceber' : 'recebido';
+  // O prazo para contestar conta de quando o dinheiro caiu. Para o que foi atendido depois disso, conta do vencimento.
+  const inicioDoPrazo = recebeu && !noPrazo && atendidoDepois > 0 && vencimento > reg.recebidoEm ? vencimento : reg?.recebidoEm;
+  const limiteContestacao = recebeu && unidade?.prazoContestacaoDias ? somarDias(inicioDoPrazo, unidade.prazoContestacaoDias) : null;
 
   return {
     ...r, itens, qtd, previsto, pago, porTotal, recuperado, faltouNoInicio, vencimento, partes, situacao, limiteContestacao,
-    veioAMais: recebeu ? Math.max(0, pago + faltouNoInicio - previsto) : 0,
-    cobrado: Boolean(reg?.contestadoEm),
+    veioAMais: recebeu ? Math.max(0, pago + faltouNoInicio + aindaVem - previsto) : 0,
+    // Cobrou o atraso e depois o dinheiro veio menor: a falta é nova e ainda precisa ser cobrada.
+    cobrado: Boolean(reg?.contestadoEm) && (!recebeu || reg.contestadoEm >= reg.recebidoEm),
     diasAtraso: venceu ? diasEntre(vencimento, hoje) : 0,
   };
 }
@@ -213,7 +244,7 @@ function fecharRepasse(r, unidade, hoje) {
 export function motivoProvavel(repasse) {
   if (repasse.porTotal) return 'sem_detalhe';
   const comFalta = repasse.itens.filter((i) => i.faltou > 0);
-  return comFalta.some((i) => i.qtdPaga < i.qtd) ? 'quantidade' : 'valor';
+  return comFalta.some((i) => i.qtdPaga < i.qtd - i.qtdDepois) ? 'quantidade' : 'valor';
 }
 
 /* ---------- calendário ---------- */
@@ -225,9 +256,16 @@ export function pagamentosDoDia(repasses, dia) {
     const reg = repasse.registro;
     if (repasse.situacao === 'faltando' && !repasse.cobrado && repasse.limiteContestacao === dia) saida.push({ tipo: 'prazo', repasse });
     if (reg?.recebidoEm === dia) saida.push({ tipo: 'caiu', repasse });
-    if (!reg?.recebidoEm && repasse.previsto > 0 && repasse.vencimento === dia) saida.push({ tipo: 'esperado', repasse });
+    const esperado = repasse.partes.aReceber + repasse.partes.atrasado;
+    if (esperado > 0 && repasse.vencimento === dia) saida.push({ tipo: 'esperado', repasse, valor: esperado });
     if (reg?.contestadoEm === dia) saida.push({ tipo: 'cobrou', repasse });
-    const valor = (reg?.eventos ?? []).filter((e) => e.tipo === 'recuperar' && e.quando === dia).reduce((s, e) => s + e.valor, 0);
+    // Se o pagamento foi corrigido depois, só conta o que ainda vale como recuperado.
+    let resta = repasse.recuperado, valor = 0;
+    for (const e of (reg?.eventos ?? []).filter((x) => x.tipo === 'recuperar').sort((a, b) => a.quando.localeCompare(b.quando))) {
+      const vale = Math.min(e.valor, resta);
+      resta -= vale;
+      if (e.quando === dia) valor += vale;
+    }
     if (valor) saida.push({ tipo: 'recuperou', repasse, valor });
   }
   return saida;
@@ -257,9 +295,18 @@ export function somarPartes(repasses) {
     s.qtd += r.qtd;
     s.faltouNoInicio += r.faltouNoInicio;
     s.recuperado += r.recuperado;
-    if (r.registro?.recebidoEm) s.conferido += r.previsto;
+    if (r.registro?.recebidoEm) s.conferido += r.previsto - r.partes.aReceber;
   }
   return s;
+}
+
+/** O que ainda não chegou: o que vai chegar, o que atrasou e o que veio faltando. */
+export const faltaChegar = (s) => s.aReceber + s.atrasado + s.faltando;
+
+/** Início: o que já entrou é do período escolhido; o que está em aberto vale sempre, por mais antigo que seja. */
+export function somarComAbertos(repasses, periodo) {
+  const { aReceber, atrasado, faltando } = somarPartes(repasses);
+  return { ...somarPartes(filtrar(repasses, periodo)), aReceber, atrasado, faltando };
 }
 
 export function agrupar(repasses, chaveDe) {
@@ -297,26 +344,38 @@ export function textoCobranca({ repasses, nomes, medico }) {
   const unidade = nomes.unidade(repasses[0].unidadeId);
   const faltas = repasses.filter((r) => r.situacao === 'faltando');
   const atrasos = repasses.filter((r) => r.situacao === 'atrasado');
-  const linhas = ['Olá, tudo bem?', '', `Conferi meus repasses (${unidade}) e encontrei diferenças. Pode verificar, por favor?`];
+  const abertura = faltas.length ? 'encontrei diferenças. Pode verificar, por favor?'
+    : atrasos.length === 1 ? 'não localizei este pagamento, que já passou do prazo:' : 'não localizei estes pagamentos, que já passaram do prazo:';
+  const linhas = ['Olá, tudo bem?', '', `Conferi meus repasses (${unidade}) e ${abertura}`];
 
   for (const r of faltas) {
     linhas.push('', `${nomes.convenio(r.convenioId)}, ${mesLongo(r.competencia)} (${nomes.local(r.localId)})`);
-    linhas.push(`Esperado: ${real(r.previsto)}. Recebido: ${real(r.pago + r.recuperado)}. Falta: ${real(r.partes.faltando)}.`);
+    linhas.push(`Esperado: ${real(r.previsto - r.partes.aReceber)}. Recebido: ${real(r.pago + r.recuperado)}. Falta: ${real(r.partes.faltando)}.`);
     for (const i of r.itens.filter((x) => x.faltou > 0)) {
-      const nome = nomes.procedimento(i.procedimentoId);
-      linhas.push(i.qtdPaga < i.qtd
-        ? `- ${nome}: fiz ${i.qtd}, pagaram ${i.qtdPaga} (${real(i.faltou)} a menos)`
-        : `- ${nome}: combinado ${real(i.valorUnit)} cada, veio ${real(Math.round(i.pago / (i.qtdPaga || 1)))}`);
+      const nome = nomes.procedimento(i.procedimentoId), fiz = i.qtd - i.qtdDepois;
+      // Quando o preço mudou no meio do mês não existe um "combinado" só: valem os totais.
+      linhas.push(i.qtdPaga < fiz
+        ? `- ${nome}: fiz ${fiz}, pagaram ${i.qtdPaga} (${real(i.faltou)} a menos)`
+        : `- ${nome}: ${contar(fiz, 'feito', 'feitos')}, esperado ${real(i.previsto - i.previstoDepois)}, veio ${real(i.pago)}`);
     }
+    if (r.recuperado > 0) linhas.push(`Vocês já acertaram ${real(r.recuperado)} dessa diferença.`);
+    if (r.registro.motivo === 'glosa') linhas.push('O demonstrativo indica glosa. Pode me enviar a justificativa?');
   }
   if (atrasos.length) {
-    linhas.push('', 'Também não localizei estes pagamentos, que já passaram do prazo:');
+    if (faltas.length) linhas.push('', `Também não localizei ${atrasos.length === 1 ? 'este pagamento, que já passou' : 'estes pagamentos, que já passaram'} do prazo:`);
     for (const r of atrasos) linhas.push(`- ${nomes.convenio(r.convenioId)}, ${mesLongo(r.competencia)} (${nomes.local(r.localId)}): ${real(r.previsto)}, previsto para ${dataLonga(r.vencimento)}`);
   }
   const total = repasses.reduce((s, r) => s + r.partes.faltando + r.partes.atrasado, 0);
   linhas.push('', `Total em aberto: ${real(total)}.`, '', 'Pode me enviar o demonstrativo desses valores e a previsão de acerto?', '', 'Obrigado(a),', medico);
   return linhas.join('\n');
 }
+
+/** Planilha dos pagamentos. Em cada linha, recebido + vai chegar + falta + desisti dá o esperado, mais o que veio a mais. */
+export const COLUNAS_PAGAMENTOS = ['Mês', 'Unidade', 'Local', 'Convênio', 'Atendimentos', 'Esperado (R$)', 'Recebido (R$)', 'Vai chegar (R$)', 'Falta (R$)', 'Desisti (R$)', 'Situação', 'Previsão'];
+export const linhaDoPagamento = (r, nomes) => [
+  mesLongo(r.competencia), nomes.unidade(r.unidadeId), nomes.local(r.localId), nomes.convenio(r.convenioId), r.qtd,
+  ...[r.previsto, r.partes.recebido, r.partes.aReceber, r.partes.faltando + r.partes.atrasado, r.partes.perdido].map(dinheiroParaCampo), PARTES[r.situacao].nome, dataLonga(r.vencimento),
+];
 
 /** CSV que o Excel em português abre direto (ponto e vírgula, vírgula decimal, BOM). */
 export function gerarCSV(cabecalho, linhas) {

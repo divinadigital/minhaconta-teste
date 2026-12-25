@@ -1,7 +1,9 @@
-import { useEffect, useMemo, useState } from '../../vendor/hooks.js';
-import { Bolao, Botao, BotaoIcone, Cabeca, Campo, CampoDinheiro, confirmar, ErroForm, html, Icone, Interruptor, ir, Janela, Segmentos, usarComputador, usarFormulario, usarRota, Vazio } from '../ui.js';
+import { useEffect, useMemo, useRef, useState } from '../../vendor/hooks.js';
+import { Bolao, Botao, BotaoIcone, Cabeca, Campo, CampoDinheiro, confirmar, ErroForm, html, Icone, Interruptor, ir, Janela, Segmentos, usarComputador, usarFormulario, usarRota, VALOR_INVALIDO, Vazio } from '../ui.js';
 import { aceita, contar, dinheiroParaCampo, real, semAcento, TIPOS, UFS, valorCombinado } from '../dominio.js';
-import { avisar, carregarCatalogo, gravar, gravarNaHora, tentar, usarDados } from '../loja.js';
+import { api, avisar, carregarCatalogo, gravar, gravarNaHora, recarregar, tentar, usarDados } from '../loja.js';
+import { planoCom } from '../planos.js';
+import { resumoCurto } from './assinatura.js';
 import { Perfil } from './menu.js';
 
 /* ---------- menu do celular ---------- */
@@ -11,7 +13,7 @@ export function Cadastros() {
   const n = (l) => l.filter((x) => x.ativo).length;
   const itens = [
     ['assistente', 'chat-circle-text', 'Assistente', 'Conte por texto, voz ou foto'],
-    ['lembretes', 'bell', 'Lembretes e WhatsApp', 'Receba avisos no celular'],
+    ['lembretes', 'bell', 'Lembretes e WhatsApp', 'Escolha o que quer receber'],
     ['numeros', 'chart-bar', 'Meus números', 'Gráficos e comparações'],
     ['lancamentos', 'notebook', 'Tudo que anotei', contar(d.lancamentos.length, 'registro', 'registros')],
     ['unidades', 'buildings', 'Onde eu atendo', contar(n(d.unidades), 'lugar', 'lugares')],
@@ -19,11 +21,30 @@ export function Cadastros() {
     ['procedimentos', 'stethoscope', 'O que eu faço', 'Consultas, exames e procedimentos'],
     ['campos', 'sliders-horizontal', 'O que anotar', 'Ligue só o que você usa'],
     ['conta', 'user-circle', 'Minha conta', 'Sua foto, letra maior e tema'],
+    ['assinatura', 'credit-card', 'Assinatura', resumoCurto(d)],
     ['dia', 'calendar-blank', 'Calendário', 'O que você fez em cada dia', 'so-celular'],
   ];
   return html`<div><${Cabeca} titulo="Mais" /><${Perfil} usuario=${d.usuario} class="folha so-celular" />
     <ul class="mais-opcoes">${itens.map(([rota, icone, nome, texto, classe]) => html`<li key=${rota} class=${classe}><a class="folha" href=${`#/${rota}`}><${Icone} nome=${icone} tam=${30} /><strong>${nome}</strong><small>${texto}</small></a></li>`)}</ul></div>`;
 }
+
+/** Botão de excluir com pergunta antes. Um toque duplo não apaga duas vezes. */
+function Excluir({ nome, texto, caminho, aviso, depois, children }) {
+  const [ocupado, setOcupado] = useState(false);
+  const perguntando = useRef(false);
+  async function excluir() {
+    if (perguntando.current) return;
+    perguntando.current = true;
+    if (await confirmar({ titulo: `Excluir ${nome}?`, acao: 'Excluir', perigo: true, texto })) {
+      setOcupado(true);
+      await tentar(async () => { await api('DELETE', caminho); depois(); avisar(aviso); await recarregar().catch(() => {}); });
+      setOcupado(false);
+    }
+    perguntando.current = false;
+  }
+  return html`<${Botao} estilo="fantasma" class="largo" icone="trash" ocupado=${ocupado} onClick=${excluir}>${children}<//>`;
+}
+const PERDE_VALORES = 'Os valores combinados com ele também são apagados. Não dá para recuperar.';
 
 /* ---------- convênios ---------- */
 
@@ -61,7 +82,13 @@ export function Convenios() {
     const jaTem = d.convenios.some((x) => x.id === c.id);
     return gravarNaHora((x) => ({ ...x, convenios: jaTem ? x.convenios.map((y) => (y.id === c.id ? { ...y, ativo } : y)) : [...x.convenios, { id: c.id, nome: c.nome, modalidade: c.modalidade, proprio: false, ativo }] }), 'PUT', `convenios/${c.id}/ativo`, { ativo });
   };
-  const adicionar = (nome) => tentar(async () => { const { id } = await gravar('POST', 'convenios', { nome }); avisar(`${nome} cadastrado. Agora coloque os valores.`); ir(`convenios/${id}`); });
+  const cadastrando = useRef(false);
+  async function adicionar(nome) {
+    if (cadastrando.current) return;
+    cadastrando.current = true;
+    await tentar(async () => { const { id } = await gravar('POST', 'convenios', { nome }); avisar(`${nome} cadastrado. Agora coloque os valores.`); ir(`convenios/${id}`); });
+    cadastrando.current = false;
+  }
 
   const linha = (c) => html`<li key=${c.id}><${Interruptor} ligado=${c.ativo} rotulo=${c.nome} ajuda=${[c.modalidade, c.registroAns && `ANS ${c.registroAns}`, c.uf].filter(Boolean).join(', ')} aoMudar=${(v) => trocar(c, v)} />
     ${c.ativo ? html`<a class="ver-valores" href=${`#/convenios/${c.id}`}>${comValor.has(c.id) ? contar(comValor.get(c.id).size, 'valor', 'valores') : 'Colocar valores'}<span class="so-leitor"> de ${c.nome}</span><${Icone} nome="caret-right" tam=${14} /></a>`
@@ -91,7 +118,6 @@ function GrupoConvenios({ titulo, itens, linha }) {
 
 function EditarConvenio({ c, aoFechar }) {
   const form = usarFormulario({ nome: c.nome });
-  const excluir = () => tentar(async () => { await gravar('DELETE', `convenios/${c.id}`); avisar('Convênio excluído.'); aoFechar(); ir('convenios'); });
   return html`<${Janela} titulo=${c.id ? 'Editar convênio' : 'Cadastrar convênio'} aoFechar=${aoFechar}><form onSubmit=${form.enviar(async (f) => {
     const r = await gravar(c.id ? 'PUT' : 'POST', c.id ? `convenios/${c.id}` : 'convenios', f);
     avisar(c.id ? 'Nome corrigido.' : `${f.nome.trim()} cadastrado. Agora coloque os valores.`);
@@ -101,7 +127,7 @@ function EditarConvenio({ c, aoFechar }) {
     <${Campo} rotulo="Nome do convênio" ajuda="Só você vê este cadastro."><input required maxlength="120" autofocus ...${form.campo('nome')} /><//>
     <${ErroForm}>${form.erro}<//>
     <${Botao} tipo="submit" class="largo" ocupado=${form.ocupado}>${c.id ? 'Salvar' : 'Cadastrar'}<//>
-    ${c.id && html`<${Botao} estilo="fantasma" class="largo" icone="trash" onClick=${excluir}>Excluir convênio<//>`}
+    ${c.id && html`<${Excluir} nome=${c.nome} texto=${PERDE_VALORES} caminho=${`convenios/${c.id}`} aviso="Convênio excluído." depois=${() => { aoFechar(); ir('convenios'); }}>Excluir convênio<//>`}
   </form><//>`;
 }
 
@@ -113,14 +139,15 @@ export function Unidades() {
   const d = usarDados();
   const { busca } = usarRota();
   const [nova, setNova] = useState(Boolean(busca.nova));
+  useEffect(() => { if (busca.nova) history.replaceState(null, '', '#/unidades'); }, []); // o Voltar do celular não pode reabrir o cadastro vazio
   const trocar = (u, ativo) => gravarNaHora((x) => ({ ...x, unidades: x.unidades.map((y) => (y.id === u.id ? { ...y, ativo } : y)) }), 'PUT', `unidades/${u.id}`, { ...u, ativo });
   return html`<div>
     <${Cabeca} titulo="Onde eu atendo" texto="Cada lugar que te paga. O mesmo hospital pode ter endereços em várias cidades e estados."><${Botao} icone="plus" onClick=${() => setNova(true)}>Cadastrar unidade<//><//>
-    ${!d.unidades.length ? html`<${Vazio} titulo="Nenhuma unidade ainda" acao=${html`<${Botao} icone="buildings" onClick=${() => setNova(true)}>Cadastrar a primeira<//>`}>Cadastre o hospital, a clínica ou o consultório onde você atende.<//>`
+    ${!d.unidades.length ? html`<${Vazio} arte="lugar" titulo="Nenhuma unidade ainda" acao=${html`<${Botao} icone="buildings" onClick=${() => setNova(true)}>Cadastrar a primeira<//>`}>Cadastre o hospital, a clínica ou o consultório onde você atende.<//>`
       : html`<ul class="unidades">${d.unidades.map((u) => html`<li key=${u.id} class=${`folha ${u.ativo ? '' : 'desligada'}`}>
-        <div class="unidade-topo"><a href=${`#/unidades/${u.id}`}><h2>${u.nome}</h2><small>${TIPOS_UNIDADE[u.tipo]}</small></a><${Interruptor} escondeRotulo rotulo=${`Usar ${u.nome}`} ligado=${u.ativo} aoMudar=${(v) => trocar(u, v)} /></div>
+        <div class="unidade-topo"><a href=${`#/unidades/${u.id}`}><h2>${u.nome}</h2><small>${TIPOS_UNIDADE[u.tipo]}${u.ativo ? '' : '. Desligada'}</small></a><${Interruptor} escondeRotulo rotulo=${`Usar ${u.nome}`} ligado=${u.ativo} aoMudar=${(v) => trocar(u, v)} /></div>
         <ul class="locais-mini">${u.locais.map((l) => html`<li key=${l.id} class=${l.ativo ? '' : 'desligado'}><b>${l.uf}</b>${l.cidade}${l.nome && html`<small>${l.nome}</small>`}</li>`)}</ul>
-        <a class="unidade-pe" href=${`#/unidades/${u.id}`}>${contar(d.convenios.filter((c) => c.ativo && aceita(u, c.id)).length, 'convênio', 'convênios')}, ${contar(d.valores.filter((v) => v.unidadeId === u.id).length, 'valor combinado', 'valores combinados')}<${Icone} nome="caret-right" tam=${14} /></a></li>`)}</ul>`}
+        <a class="unidade-pe" href=${`#/unidades/${u.id}`}>${[contar(d.convenios.filter((c) => c.ativo && aceita(u, c.id)).length, 'convênio', 'convênios'), ...[d.valores.filter((v) => v.unidadeId === u.id).length].filter(Boolean).map((n) => contar(n, 'valor só daqui', 'valores só daqui'))].join(', ')}<${Icone} nome="caret-right" tam=${14} /></a></li>`)}</ul>`}
     ${nova && html`<${NovaUnidade} aoFechar=${() => setNova(false)} />`}
   </div>`;
 }
@@ -129,7 +156,11 @@ const CamposUnidade = ({ form }) => html`
   <${Campo} rotulo="Nome da unidade" class="inteiro"><input required maxlength="120" placeholder="Hospital, clínica ou rede" ...${form.campo('nome')} /><//>
   <${Campo} rotulo="Tipo"><select value=${form.f.tipo} onChange=${(e) => form.setF((x) => ({ ...x, tipo: e.target.value }))}>${Object.entries(TIPOS_UNIDADE).map(([k, n]) => html`<option key=${k} value=${k}>${n}</option>`)}</select><//>
   <${Campo} rotulo="Paga em quantos dias" ajuda="Depois que o mês fecha."><input required inputmode="numeric" pattern="[0-9]{1,3}" ...${form.campo('prazoDias')} /><//>`;
-const numero = (v, nome) => { const n = parseInt(v, 10); if (!(n >= 0 && n <= 365)) throw new Error(`${nome}: use um número de 0 a 365.`); return n; };
+const numero = (v, nome, min = 0) => {
+  const n = parseInt(v, 10);
+  if (!(n >= min && n <= 365)) throw new Error(`${nome}: use um número de ${min} a 365${min ? ', ou deixe em branco se não souber' : ''}.`);
+  return n;
+};
 
 function CamposLocal({ l, mudar, tirar }) {
   return html`<div class="local-form">
@@ -174,9 +205,17 @@ function DetalheUnidade({ u, d }) {
     const novo = { ...antes, ...m };
     return gravarNaHora((x) => ({ ...x, unidades: x.unidades.map((y) => (y.id === u.id ? { ...y, convenios: [...y.convenios.filter((c) => c.convenioId !== convenioId), novo] } : y)) }), 'PUT', `unidades/${u.id}/convenios`, novo);
   };
+  function mudarPrazo(e, convenioId, atual) {
+    const t = e.target.value.trim(), n = Number(t);
+    if (t && !(/^\d+$/.test(t) && n <= 365)) {
+      e.target.value = atual ?? '';
+      return avisar('Use de 0 a 365 dias.', { erro: true });
+    }
+    return mudarConvenio(convenioId, { prazoDias: t ? n : null });
+  }
   async function excluir() {
     if (await confirmar({ titulo: `Excluir ${u.nome}?`, acao: 'Excluir', perigo: true, texto: 'Os locais e valores combinados desta unidade também são apagados. Isso só é possível se ela nunca teve lançamentos.' })) {
-      await tentar(async () => { await gravar('DELETE', `unidades/${u.id}`); avisar('Unidade excluída.'); ir('unidades'); });
+      await tentar(async () => { await api('DELETE', `unidades/${u.id}`); ir('unidades'); avisar('Unidade excluída.'); await recarregar().catch(() => {}); });
     }
   }
   const convenios = d.convenios.filter((c) => c.ativo);
@@ -184,12 +223,12 @@ function DetalheUnidade({ u, d }) {
     <${Cabeca} titulo=${u.nome} voltar=${['unidades', 'Onde eu atendo']} />
     <div class="unidade-grade">
       <section class="folha bloco"><h2>Locais de atendimento</h2>
-        <ul class="lista-liga">${u.locais.map((l) => html`<li key=${l.id}><${Interruptor} ligado=${l.ativo} rotulo=${`${l.cidade}/${l.uf}`} ajuda=${l.nome} aoMudar=${(v) => trocarLocal(l, v)} /><${BotaoIcone} nome="pencil-simple" rotulo=${`Editar ${l.cidade}`} onClick=${() => setLocal(l)} /></li>`)}</ul>
+        <ul class="lista-liga">${u.locais.map((l) => html`<li key=${l.id}><${Interruptor} ligado=${l.ativo} rotulo=${html`${l.cidade}/<wbr />${l.uf}`} ajuda=${l.nome} aoMudar=${(v) => trocarLocal(l, v)} /><${BotaoIcone} nome="pencil-simple" rotulo=${`Editar ${l.cidade}`} onClick=${() => setLocal(l)} /></li>`)}</ul>
         <button type="button" class="adicionar" onClick=${() => setLocal({ cidade: '', uf: '', nome: '' })}><${Icone} nome="plus" />Somar outra cidade</button></section>
 
       <section class="folha bloco"><h2>Convênios aceitos aqui</h2>
         ${convenios.length ? html`<ul class="lista-liga">${convenios.map((c) => { const x = u.convenios.find((y) => y.convenioId === c.id); return html`<li key=${c.id}><${Interruptor} ligado=${aceita(u, c.id)} rotulo=${c.nome} aoMudar=${(v) => mudarConvenio(c.id, { ativo: v })} />
-          ${aceita(u, c.id) && html`<label class="prazo-mini"><span class="so-leitor">Prazo de ${c.nome} em dias</span><input inputmode="numeric" placeholder=${u.prazoDias} value=${x?.prazoDias ?? ''} onChange=${(e) => { const n = parseInt(e.target.value, 10); mudarConvenio(c.id, { prazoDias: n >= 0 && n <= 365 ? n : null }); }} />dias</label>`}</li>`; })}</ul>
+          ${aceita(u, c.id) && html`<label class="prazo-mini"><span class="so-leitor">Prazo de ${c.nome} em dias</span><input inputmode="numeric" placeholder=${u.prazoDias} value=${x?.prazoDias ?? ''} onChange=${(e) => mudarPrazo(e, c.id, x?.prazoDias)} />dias</label>`}</li>`; })}</ul>
           <p class="dica-texto">Desligue os que não valem aqui. Preencha os dias só se o convênio pagar em prazo diferente do da unidade.</p>` : html`<p class="calmo">Você ainda não ligou nenhum convênio.</p>`}
         <a class="mais" href="#/convenios">Ligar outros convênios</a></section>
     </div>
@@ -198,11 +237,11 @@ function DetalheUnidade({ u, d }) {
 
     <section class="folha bloco"><h2>Dados e contato do faturamento</h2>
       <form class="formulario" onSubmit=${form.enviar(async (f) => {
-        await gravar('PUT', `unidades/${u.id}`, { ...f, ativo: u.ativo, prazoDias: numero(f.prazoDias, 'Prazo'), prazoContestacaoDias: String(f.prazoContestacaoDias).trim() ? numero(f.prazoContestacaoDias, 'Prazo para contestar') : null });
+        await gravar('PUT', `unidades/${u.id}`, { ...f, ativo: u.ativo, prazoDias: numero(f.prazoDias, 'Prazo'), prazoContestacaoDias: String(f.prazoContestacaoDias).trim() ? numero(f.prazoContestacaoDias, 'Dias para contestar', 1) : null });
         avisar('Unidade atualizada.');
       })}>
         <${CamposUnidade} form=${form} />
-        <${Campo} rotulo="Dias para contestar" ajuda="Está no contrato. O app avisa antes de vencer."><input inputmode="numeric" pattern="[0-9]{0,3}" placeholder="Não sei" ...${form.campo('prazoContestacaoDias')} /><//>
+        <${Campo} rotulo="Dias para contestar" ajuda=${`Está no contrato. ${d.acesso.tem('prazos') ? 'O app' : `No plano ${planoCom('prazos').nome}, o app`} mostra quantos dias faltam.`}><input inputmode="numeric" pattern="[0-9]{0,3}" placeholder="Não sei" ...${form.campo('prazoContestacaoDias')} /><//>
         <${Campo} rotulo="Contato"><input maxlength="120" placeholder="Nome ou setor" ...${form.campo('contatoNome')} /><//>
         <${Campo} rotulo="E-mail do contato"><input type="email" maxlength="200" ...${form.campo('contatoEmail')} /><//>
         <${Campo} rotulo="WhatsApp do contato"><input type="tel" maxlength="30" placeholder="(19) 90000-0000" ...${form.campo('contatoWhatsapp')} /><//>
@@ -215,14 +254,13 @@ function DetalheUnidade({ u, d }) {
 
 function EditarLocal({ l, u, aoFechar }) {
   const form = usarFormulario({ ...l });
-  const excluir = () => tentar(async () => { await gravar('DELETE', `locais/${l.id}`); avisar('Local excluído.'); aoFechar(); });
   return html`<${Janela} titulo=${l.id ? 'Editar local' : 'Somar outra cidade'} aoFechar=${aoFechar}><form onSubmit=${form.enviar(async (f) => {
     await gravar(l.id ? 'PUT' : 'POST', l.id ? `locais/${l.id}` : `unidades/${u.id}/locais`, f);
     avisar('Local salvo.');
     aoFechar();
   })}><${CamposLocal} l=${form.f} mudar=${(m) => form.setF((x) => ({ ...x, ...m }))} /><${ErroForm}>${form.erro}<//>
     <${Botao} tipo="submit" class="largo" ocupado=${form.ocupado}>Salvar<//>
-    ${l.id && u.locais.length > 1 && html`<${Botao} estilo="fantasma" class="largo" icone="trash" onClick=${excluir}>Excluir local<//>`}</form><//>`;
+    ${l.id && u.locais.length > 1 && html`<${Excluir} nome=${`${l.nome ? `${l.nome}, ` : ''}${l.cidade}`} texto="Os valores combinados só deste local também são apagados. Não dá para recuperar." caminho=${`locais/${l.id}`} aviso="Local excluído." depois=${aoFechar}>Excluir local<//>`}</form><//>`;
 }
 
 /* ---------- valores ---------- */
@@ -230,7 +268,7 @@ function EditarLocal({ l, u, aoFechar }) {
 const CHAVE_VALOR = ['unidadeId', 'localId', 'convenioId', 'procedimentoId'];
 const acharValor = (d, k) => d.valores.find((v) => CHAVE_VALOR.every((c) => (v[c] ?? null) === k[c]))?.valor ?? null;
 async function salvarValor(d, k, valor, invalido) {
-  if (invalido) return avisar('Esse valor não parece dinheiro. Use, por exemplo, 110,00.', { erro: true });
+  if (invalido) return avisar(VALOR_INVALIDO, { erro: true });
   if (valor === acharValor(d, k)) return;
   const igual = (v) => CHAVE_VALOR.every((c) => (v[c] ?? null) === k[c]);
   await gravarNaHora((x) => ({ ...x, valores: [...x.valores.filter((v) => !igual(v)), ...(valor == null ? [] : [{ ...k, valor }])] }), 'PUT', 'valores', { lista: [{ ...k, valor }] });
@@ -301,6 +339,7 @@ export function Procedimentos() {
   const d = usarDados();
   const { busca } = usarRota();
   const [editando, setEditando] = useState(busca.novo ? { nome: '', tipo: 'exame', codigo: '' } : null);
+  useEffect(() => { if (busca.novo) history.replaceState(null, '', '#/procedimentos'); }, []);
   const trocar = (p, ativo) => gravarNaHora((x) => ({ ...x, procedimentos: x.procedimentos.map((y) => (y.id === p.id ? { ...y, ativo } : y)) }), 'PUT', `procedimentos/${p.id}`, { ...p, ativo });
   return html`<div>
     <${Cabeca} titulo="O que eu faço" texto="As consultas, exames e procedimentos que você conta."><${Botao} icone="plus" onClick=${() => setEditando({ nome: '', tipo: 'exame', codigo: '' })}>Cadastrar<//><//>
@@ -314,7 +353,6 @@ export function Procedimentos() {
 
 function EditarProcedimento({ p, aoFechar }) {
   const form = usarFormulario({ ...p });
-  const excluir = () => tentar(async () => { await gravar('DELETE', `procedimentos/${p.id}`); avisar('Excluído.'); aoFechar(); });
   return html`<${Janela} titulo=${p.id ? 'Editar' : 'Cadastrar'} aoFechar=${aoFechar}><form onSubmit=${form.enviar(async (f) => {
     await gravar(p.id ? 'PUT' : 'POST', p.id ? `procedimentos/${p.id}` : 'procedimentos', f);
     avisar(`${f.nome.trim()} salvo.`);
@@ -325,7 +363,7 @@ function EditarProcedimento({ p, aoFechar }) {
     <${Campo} rotulo="Código TUSS (opcional)" ajuda="Ajuda a unidade a achar o item quando você cobrar."><input maxlength="30" inputmode="numeric" ...${form.campo('codigo')} /><//>
     <${ErroForm}>${form.erro}<//>
     <${Botao} tipo="submit" class="largo" ocupado=${form.ocupado}>Salvar<//>
-    ${p.id && html`<${Botao} estilo="fantasma" class="largo" icone="trash" onClick=${excluir}>Excluir<//>`}
+    ${p.id && html`<${Excluir} nome=${p.nome} texto=${PERDE_VALORES} caminho=${`procedimentos/${p.id}`} aviso="Excluído." depois=${aoFechar}>Excluir<//>`}
   </form><//>`;
 }
 

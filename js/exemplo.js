@@ -1,6 +1,7 @@
 // Conta de exemplo: nomes, unidades e convênios inventados, com 8 meses de movimento.
 // Os convênios são fictícios de propósito: o exemplo mostra pagamentos a menor,
 // e isso não pode ser atribuído a uma operadora de verdade.
+import { novaAssinatura } from './assinatura.js';
 import { competenciaDe, mesesAte, somarDias, ultimoDia } from './dominio.js';
 
 function sorteador(semente) {
@@ -39,7 +40,7 @@ export function montarExemplo(hoje) {
   const novoId = () => crypto.randomUUID();
   const r = sorteador(20261);
   const inteiroEntre = (a, b) => a + Math.floor(r() * (b - a + 1));
-  const dados = { usuario: { nome: 'Dra. Marina Teles', email: '', especialidade: 'Gastroenterologia', foto: RETRATO, campos: {}, demo: true }, convenios: [], unidades: [], procedimentos: [], valores: [], lancamentos: [], repasses: [] };
+  const dados = { usuario: { nome: 'Dra. Marina Teles', email: '', especialidade: 'Gastroenterologia', foto: RETRATO, campos: {}, demo: true }, convenios: [], unidades: [], procedimentos: [], valores: [], lancamentos: [], repasses: [], assinatura: novaAssinatura(somarDias(hoje, -5)) };
 
   // de cada convênio: id e chance de o pagamento vir errado
   const conv = { particular: ['cat-particular', 0], direto: ['cat-pago-pela-unidade-plantao-ou-fixo', 0] };
@@ -107,7 +108,8 @@ export function montarExemplo(hoje) {
       const [localId, c, competencia] = k.split('|');
       const vence = somarDias(ultimoDia(competencia), m.prazo);
       if (vence >= hoje || (vence > somarDias(hoje, -25) && r() < 0.45)) continue;
-      const pagoEm = somarDias(vence, -inteiroEntre(0, 6));
+      // Ninguém paga o mês antes de ele acabar.
+      const cedo = somarDias(vence, -inteiroEntre(0, 6)), pagoEm = cedo > ultimoDia(competencia) ? cedo : vence;
       const falhou = r() < conv[c][1] * 1.6;
       let esperado = 0, pagoTotal = 0;
       const repasse = { unidadeId, localId, convenioId: conv[c][0], competencia, recebidoEm: pagoEm, totalPago: null, situacao: 'aberto', motivo: '', contestadoEm: null, recuperado: 0, itens: [], eventos: [] };

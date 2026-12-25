@@ -1,29 +1,40 @@
 // Versão de teste: faz no navegador o que o servidor faz no app de verdade.
 // Entra no lugar de public/js/servidor.js. Os dados ficam só no aparelho de quem abriu.
 // testes/navegador.test.js confere se as respostas são iguais às do servidor.
+import { cancelarSimulada, conferirAnotacao, conferirLugar, escolher, novaAssinatura, pagarSimulada, simular } from './assinatura.js';
+import { hojeISO } from './dominio.js';
 import { montarExemplo } from './exemplo.js';
 import {
-  data, EM_USO, Erro, idDeLancamento, inteiro, lerAcao, lerCampos, lerFoto, lerLancamento, lerLembretes, lerLista, lerLocais, lerLocal, lerProcedimento, lerUnidade, LEMBRETES_PADRAO, mes, PROCEDIMENTOS_INICIAIS, recusar, texto,
+  data, EM_USO, Erro, idDeLancamento, inteiro, lerAcao, lerCampos, lerFoto, lerItens, lerLancamento, lerLembretes, lerLista, lerLocais, lerLocal, lerProcedimento, lerUnidade, LEMBRETES_PADRAO, mes, PROCEDIMENTOS_INICIAIS, recusar, texto,
 } from './regras.js';
 
 export const TESTE = true;
 const CHAVE = 'mc.teste';
 
+const bloqueado = () => recusar('Este navegador não deixa guardar dados. Abra em uma janela normal, fora do modo anônimo.', 403);
 function abrir() {
   let t;
-  try { t = localStorage.getItem(CHAVE); } catch { recusar('Este navegador não deixa guardar dados. Abra em uma janela normal, fora do modo anônimo.', 403); }
-  return t ? JSON.parse(t) : null;
+  try { t = localStorage.getItem(CHAVE); } catch { bloqueado(); }
+  const d = t ? JSON.parse(t) : null;
+  if (d && !d.assinatura) { d.assinatura = novaAssinatura(hojeISO()); salvar(d); } // de antes de existir a assinatura
+  if (d) simular(d.assinatura, hojeISO());
+  return d;
 }
 function salvar(d) {
   try { localStorage.setItem(CHAVE, JSON.stringify(d)); } catch { recusar('Acabou o espaço para guardar neste navegador. Baixe seus dados e recomece em Minha conta.', 413); }
+}
+/** Antes de começar: sem isto, o modo anônimo de alguns navegadores diria que acabou o espaço. */
+function conferirGuarda() {
+  try { localStorage.setItem(`${CHAVE}.prova`, '1'); localStorage.removeItem(`${CHAVE}.prova`); } catch { bloqueado(); }
 }
 
 let catalogo;
 const lerCatalogo = () => (catalogo ??= fetch('catalogo.json').then((r) => (r.ok ? r.json() : Promise.reject(new TypeError('sem catálogo')))).catch((e) => { catalogo = null; throw e; }));
 
 const novoId = () => crypto.randomUUID();
-const achar = (lista, id, nome) => lista.find((x) => x.id === id) ?? recusar(`${nome} não encontrado.`, 404);
-const unidadeDoLocal = (d, id) => d.unidades.find((u) => u.locais.some((l) => l.id === id)) ?? recusar('Local não encontrado.', 404);
+const achar = (lista, id, nome) => lista.find((x) => x.id === id) ?? recusar(`${nome}: esse registro não existe mais. Atualize a tela.`, 404);
+const semRepetir = (d, nome, menosEste) => (d.convenios.some((c) => c.proprio && c.id !== menosEste && minusculas(c.nome) === minusculas(nome)) ? recusar('Você já cadastrou um convênio com esse nome.', 409) : nome);
+const unidadeDoLocal = (d, id) => d.unidades.find((u) => u.locais.some((l) => l.id === id)) ?? recusar('Local: esse registro não existe mais. Atualize a tela.', 404);
 function localDaUnidade(d, localId, unidadeId) {
   achar(d.unidades, unidadeId, 'Unidade');
   if (unidadeDoLocal(d, localId).id !== unidadeId) recusar('Esse local é de outra unidade.');
@@ -42,8 +53,10 @@ function garantirRepasse(d, k) {
 }
 /** Só apaga o que nunca foi usado; o resto se desativa, para o histórico continuar fechando. */
 function semUso(d, campo, id) {
-  const usado = d.lancamentos.some((l) => l[campo] === id) || (campo === 'procedimentoId' ? d.repasses.some((r) => r.itens.some((i) => i.procedimentoId === id)) : d.repasses.some((r) => r[campo] === id));
+  const usado = d.lancamentos.some((l) => l[campo] === id) || d.repasses.some((r) => (campo === 'procedimentoId' ? r.itens.some((i) => i.procedimentoId === id) : r[campo] === id && r.recebidoEm));
   if (usado) recusar(EM_USO, 409);
+  // Uma cobrança marcada sem nenhum atendimento não segura o cadastro.
+  if (campo !== 'procedimentoId') d.repasses = d.repasses.filter((r) => r[campo] !== id);
 }
 const lancamento = (d, l) => {
   localDaUnidade(d, l.localId, l.unidadeId);
@@ -54,11 +67,20 @@ const lancamento = (d, l) => {
 const minusculas = (t) => t.replace(/[A-Z]/g, (c) => c.toLowerCase()); // mesma ordem do banco
 const comparar = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 
+const ligados = (d) => d.unidades.filter((u) => u.ativo).length;
+const podeLigarLugar = (d) => conferirLugar(d.assinatura, ligados(d), hojeISO());
+
 const lembretesDe = (d) => ({ ...LEMBRETES_PADRAO, ...d.usuario.lembretes });
 
 // Cada rota recebe os dados (d) e muda o que precisar. Se recusar no meio, nada é gravado.
 const rotas = {
-  'GET dados': ({ d }) => ({ ...d, usuario: { ...d.usuario, foto: d.usuario.foto ?? '', lembretes: lembretesDe(d) }, convenios: [...d.convenios].sort((a, b) => comparar(minusculas(a.nome), minusculas(b.nome))), lancamentos: [...d.lancamentos].sort((a, b) => comparar(a.data, b.data)) }),
+  'GET dados': ({ d }) => ({
+    ...d, usuario: { id: 'teste', ...d.usuario, foto: d.usuario.foto ?? '', lembretes: lembretesDe(d) },
+    convenios: [...d.convenios].sort((a, b) => comparar(minusculas(a.nome), minusculas(b.nome))), lancamentos: [...d.lancamentos].sort((a, b) => comparar(a.data, b.data)),
+    repasses: d.repasses.map((r) => ({ ...r, eventos: r.eventos.map(({ pedido, ...e }) => e) })),
+    assinatura: { ...d.assinatura, codigo: 'TESTE2', indicados: { entraram: 0, valeram: 0 }, cadastro: false },
+  }),
+  'GET exportar': ({ d }) => ({ ...rotas['GET dados']({ d }), whatsapp: null }),
   'PUT conta': ({ d, corpo }) => {
     const campos = lerCampos(corpo.campos, d.usuario.campos);
     Object.assign(d.usuario, { nome: texto(corpo.nome ?? d.usuario.nome, 'nome'), especialidade: texto(corpo.especialidade ?? d.usuario.especialidade, 'especialidade', { obrigatorio: false }), campos });
@@ -66,14 +88,17 @@ const rotas = {
   'PUT foto': ({ d, corpo }) => { d.usuario.foto = lerFoto(corpo.foto); },
   'PUT lembretes': ({ d, corpo }) => { d.usuario.lembretes = lerLembretes(corpo, lembretesDe(d)); },
 
+  // Aqui a cobrança é sempre de mentira.
+  'POST assinatura': ({ d, corpo }) => { simular(escolher(d.assinatura, corpo, hojeISO(), ligados(d)), hojeISO()); },
+  'POST assinatura/pagar': ({ d }) => pagarSimulada(d.assinatura, hojeISO()),
+  'DELETE assinatura': ({ d, corpo }) => cancelarSimulada(d.assinatura, { devolver: corpo.devolver === true }, hojeISO()),
+
   'POST convenios': ({ d, corpo }) => {
-    const nome = texto(corpo.nome, 'nome do convênio');
-    if (d.convenios.some((c) => c.proprio && minusculas(c.nome) === minusculas(nome))) recusar('Você já cadastrou um convênio com esse nome.', 409);
-    const id = novoId();
+    const nome = semRepetir(d, texto(corpo.nome, 'nome do convênio')), id = novoId();
     d.convenios.push({ id, nome, modalidade: 'Cadastrado por você', proprio: true, ativo: true });
     return { id };
   },
-  'PUT convenios/:id': ({ d, id, corpo }) => { achar(d.convenios.filter((c) => c.proprio), id, 'Convênio').nome = texto(corpo.nome, 'nome do convênio'); },
+  'PUT convenios/:id': ({ d, id, corpo }) => { achar(d.convenios.filter((c) => c.proprio), id, 'Convênio').nome = semRepetir(d, texto(corpo.nome, 'nome do convênio'), id); },
   'DELETE convenios/:id': ({ d, id }) => {
     achar(d.convenios.filter((c) => c.proprio), id, 'Convênio');
     semUso(d, 'convenioId', id);
@@ -89,11 +114,16 @@ const rotas = {
   },
 
   'POST unidades': ({ d, corpo }) => {
-    const campos = lerUnidade(corpo), id = novoId();
-    d.unidades.push({ id, ...campos, ativo: true, locais: lerLocais(corpo.locais).map((l) => ({ id: novoId(), ...lerLocal(l), ativo: true })), convenios: [] });
+    const campos = lerUnidade(corpo), locais = lerLocais(corpo.locais), id = novoId();
+    podeLigarLugar(d);
+    d.unidades.push({ id, ...campos, ativo: true, locais: locais.map((l) => ({ id: novoId(), ...lerLocal(l), ativo: true })), convenios: [] });
     return { id };
   },
-  'PUT unidades/:id': ({ d, id, corpo }) => { Object.assign(achar(d.unidades, id, 'Unidade'), lerUnidade(corpo), { ativo: Boolean(corpo.ativo ?? true) }); },
+  'PUT unidades/:id': ({ d, id, corpo }) => {
+    const u = achar(d.unidades, id, 'Unidade'), ativo = Boolean(corpo.ativo ?? true), campos = lerUnidade(corpo);
+    if (ativo && !u.ativo) podeLigarLugar(d);
+    Object.assign(u, campos, { ativo });
+  },
   'DELETE unidades/:id': ({ d, id }) => {
     achar(d.unidades, id, 'Unidade');
     semUso(d, 'unidadeId', id);
@@ -144,12 +174,18 @@ const rotas = {
   },
 
   'POST lancamentos': ({ d, corpo }) => {
-    for (const l of lerLista(corpo.lista, 'Nada para lançar.')) {
+    const lista = lerLista(corpo.lista, 'Nada para lançar.');
+    conferirAnotacao(d.assinatura, lista.map((l) => l?.data), hojeISO());
+    for (const l of lista) {
       const id = idDeLancamento(l.id), novo = lancamento(d, l);
       if (!d.lancamentos.some((x) => x.id === id)) d.lancamentos.push({ id, ...novo });
     }
   },
-  'PUT lancamentos/:id': ({ d, id, corpo }) => { Object.assign(achar(d.lancamentos, id, 'Lançamento'), lancamento(d, corpo)); },
+  'PUT lancamentos/:id': ({ d, id, corpo }) => {
+    const l = achar(d.lancamentos, id, 'Lançamento');
+    if (corpo.data !== l.data) conferirAnotacao(d.assinatura, [corpo.data], hojeISO()); // mudar de dia vale como anotar no dia novo
+    Object.assign(l, lancamento(d, corpo));
+  },
   'DELETE lancamentos/:id': ({ d, id }) => { achar(d.lancamentos, id, 'Lançamento'); d.lancamentos = d.lancamentos.filter((l) => l.id !== id); },
 
   'PUT repasses': ({ d, corpo }) => {
@@ -157,25 +193,29 @@ const rotas = {
       const k = chave(d, c);
       const recebidoEm = data(c.recebidoEm, 'data do pagamento'), totalPago = inteiro(c.totalPago, 'total recebido', { opcional: true });
       const motivo = texto(c.motivo, 'motivo', { obrigatorio: false, max: 40 });
-      const itens = totalPago !== null || !Array.isArray(c.itens) ? [] : c.itens.slice(0, 200).map((i) => {
+      const itens = totalPago !== null ? [] : lerItens(c.itens).map((i) => {
         achar(d.procedimentos, i.procedimentoId, 'Procedimento');
         const valorPago = inteiro(i.valorPago, 'valor pago');
         return { procedimentoId: i.procedimentoId, qtdPaga: inteiro(i.qtdPaga, 'quantidade paga', { max: 1e5 }), valorPago };
       });
-      const r = Object.assign(garantirRepasse(d, k), { recebidoEm, totalPago, motivo, situacao: 'aberto', itens });
+      const r = garantirRepasse(d, k);
+      // A cobrança de um atraso termina quando o dinheiro cai: se veio menos, é uma pendência nova.
+      if (!r.recebidoEm) Object.assign(r, { contestadoEm: null, situacao: 'aberto' });
+      Object.assign(r, { recebidoEm, totalPago, motivo, itens });
       r.eventos.push({ quando: recebidoEm, tipo: 'conferido', valor: totalPago ?? itens.reduce((s, i) => s + i.valorPago, 0), texto: '' });
     }
   },
   'DELETE repasses': ({ d, corpo }) => { const r = acharRepasse(d, chave(d, corpo)); d.repasses = d.repasses.filter((x) => x !== r); },
   'POST repasses/acao': ({ d, corpo }) => {
-    const { chaves, quando, acao, valor } = lerAcao(corpo);
+    const { chaves, quando, acao, valor, pedido } = lerAcao(corpo);
     for (const c of chaves) {
       const r = garantirRepasse(d, chave(d, c));
+      if (pedido && r.eventos.some((e) => e.pedido === pedido)) continue;
       if (acao === 'cobrar') Object.assign(r, { contestadoEm: quando, situacao: 'aberto' });
       if (acao === 'recuperar') r.recuperado += valor;
       if (acao === 'encerrar') r.situacao = 'encerrado';
       if (acao === 'reabrir') r.situacao = 'aberto';
-      r.eventos.push({ quando, tipo: acao, valor, texto: '' });
+      r.eventos.push({ quando, tipo: acao, valor, texto: '', ...(pedido && { pedido }) });
     }
   },
 };
@@ -184,6 +224,7 @@ const padroes = Object.entries(rotas).map(([r, fn]) => ({ fn, padrao: new RegExp
 async function atender(metodo, caminho, corpo) {
   const pedido = `${metodo} ${caminho}`;
   if (pedido === 'GET catalogo') return lerCatalogo();
+  if (pedido === 'POST demo' || pedido === 'POST contas') conferirGuarda();
   if (pedido === 'POST demo') return salvar(montarExemplo(data(corpo.hoje, 'hoje')));
   if (pedido === 'POST contas') {
     return salvar({
@@ -191,6 +232,7 @@ async function atender(metodo, caminho, corpo) {
       convenios: [{ id: 'cat-particular', nome: 'Particular', modalidade: 'Sem convênio', proprio: false, ativo: true }],
       procedimentos: PROCEDIMENTOS_INICIAIS.map(([nome, tipo]) => ({ id: novoId(), nome, tipo, codigo: '', ativo: true })),
       unidades: [], valores: [], lancamentos: [], repasses: [],
+      assinatura: { ...novaAssinatura(hojeISO()), convidado: Boolean(corpo.indicacao) },
     });
   }
   if (pedido === 'DELETE conta') return localStorage.removeItem(CHAVE);

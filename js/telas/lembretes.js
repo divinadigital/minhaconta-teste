@@ -5,30 +5,36 @@ import { mensagemDoDia, TIPOS_LEMBRETE } from '../lembretes.js';
 import { dataCurta } from '../dominio.js';
 import { api, avisar, gravarNaHora, tentar, usarDados } from '../loja.js';
 import { TESTE } from '../servidor.js';
+import { NoPlano } from './assinatura.js';
 
 const HORAS = [7, 8, 12, 13, 17, 18, 19, 20, 21, 22];
 
 export function Lembretes() {
   const d = usarDados();
+  if (!d.acesso.tem('assistente')) return html`<div class="estreita"><${Cabeca} titulo="Lembretes e WhatsApp" /><${NoPlano} recurso="assistente" arte="relogio" titulo="Os lembretes estão no plano Completo">Quando o WhatsApp do app estiver ligado, eu aviso o prazo para cobrar, o dia do pagamento e o que ficou sem anotar.<//></div>`;
+  return html`<${Escolher} d=${d} />`;
+}
+function Escolher({ d }) {
   const quero = d.usuario.lembretes;
   const mudar = (x) => gravarNaHora((y) => ({ ...y, usuario: { ...y.usuario, lembretes: { ...y.usuario.lembretes, ...x } } }), 'PUT', 'lembretes', x);
   const aviso = mensagemDoDia({ dados: d, hoje: d.hoje });
-  return html`<div class="estreita"><${Cabeca} titulo="Lembretes e WhatsApp" texto="Eu aviso quando algo precisa de você. No máximo uma mensagem por dia." />
-    <${WhatsApp} />
+  const [w, setW] = useState(TESTE ? { disponivel: false } : null); // como está o WhatsApp; null enquanto pergunta
+  const buscar = () => api('GET', 'whatsapp').then(setW, () => setW({ disponivel: false }));
+  useEffect(() => { if (!TESTE) buscar(); }, []);
+  const ligado = !w || w.ligado;
+  return html`<div class="estreita"><${Cabeca} titulo="Lembretes e WhatsApp" texto=${ligado ? 'Eu aviso quando algo precisa de você. No máximo uma mensagem por dia.' : 'Deixe escolhido. Os avisos começam quando o seu WhatsApp for ligado.'} />
+    <${WhatsApp} w=${w} buscar=${buscar} />
     <section class="folha bloco"><h2>O que você quer receber</h2>
       <ul class="lista-avisos">${TIPOS_LEMBRETE.map(([id, nome, ajuda]) => html`<li key=${id}><${Interruptor} ligado=${quero[id]} aoMudar=${(v) => mudar({ [id]: v })} rotulo=${nome} ajuda=${ajuda} /></li>`)}</ul>
       <p class="campo-rotulo">A que horas?</p>
       <${Seletor} rotulo="Hora do lembrete" valor=${quero.hora} ativo aoMudar=${(v) => mudar({ hora: Number(v) })}>${[...new Set([...HORAS, quero.hora])].sort((a, b) => a - b).map((h) => html`<option key=${h} value=${h}>${h} horas</option>`)}<//></section>
-    <section class="folha bloco"><h2>O aviso de hoje seria assim</h2>
+    <section class="folha bloco"><h2>${ligado ? 'O aviso de hoje' : 'O aviso seria assim'}</h2>
       ${aviso ? html`<p class="balao">${aviso.texto}</p>` : html`<p class="calmo"><${Icone} nome="check-circle" />Hoje não há nada para avisar.</p>`}</section>
   </div>`;
 }
 
-function WhatsApp() {
-  const [w, setW] = useState(null);
+function WhatsApp({ w, buscar }) {
   const [codigo, setCodigo] = useState(null);
-  const buscar = () => api('GET', 'whatsapp').then(setW, () => setW({ disponivel: false }));
-  useEffect(() => { if (!TESTE) buscar(); }, []);
   useEffect(() => { // enquanto espera a mensagem chegar, confere sozinho
     if (!codigo || w?.ligado) return undefined;
     const t = setInterval(buscar, 4000);

@@ -1,20 +1,23 @@
 // Estado do app, conversa com o servidor e funcionamento sem internet.
-import { useLayoutEffect, useState } from '../vendor/hooks.js';
+import { useEffect, useLayoutEffect, useState } from '../vendor/hooks.js';
+import { limites, novaAssinatura, verAssinatura } from './assinatura.js';
 import { hojeISO, montarRepasses } from './dominio.js';
 import { pedir } from './servidor.js';
 
 const ler = (chave, padrao) => {
   try { return JSON.parse(localStorage.getItem(chave)) ?? padrao; } catch { return padrao; }
 };
+/** Devolve false quando não coube no aparelho. */
 const guardar = (chave, valor) => {
-  try { valor == null ? localStorage.removeItem(chave) : localStorage.setItem(chave, JSON.stringify(valor)); } catch { /* sem espaço: segue sem cópia local */ }
+  try { valor == null ? localStorage.removeItem(chave) : localStorage.setItem(chave, JSON.stringify(valor)); return true; } catch { return false; }
 };
 
 let estado = {
   pronto: false,
   dados: null,
-  fila: ler('mc.fila', []), // lançamentos feitos sem internet, esperando envio
+  fila: [], // o que este médico anotou e ainda não chegou ao servidor
   semRede: false,
+  sessaoVencida: false,
   tema: ler('mc.tema', 'auto'),
   letra: ler('mc.letra', 'normal'),
   filtros: { meses: 6, mes: null, unidadeId: '', convenioId: '', uf: '' },
@@ -61,14 +64,30 @@ function derivar(dados, fila) {
     local: (id) => { const l = locais.get(id); return l ? `${l.nome ? `${l.nome}, ` : ''}${l.cidade}/${l.uf}` : 'Local removido'; },
     uf: (id) => locais.get(id)?.uf ?? '',
   };
-  const saida = { ...completos, hoje, nomes, mapas: { unidades, convenios, procedimentos, locais }, repassesCalculados: montarRepasses(completos, hoje) };
+  const acesso = { ...verAssinatura(dados.assinatura, hoje), ...limites(dados.assinatura, hoje) };
+  acesso.tem = (recurso) => acesso.recursos.includes(recurso);
+  let repassesCalculados = montarRepasses(completos, hoje);
+  if (!acesso.tem('prazos')) repassesCalculados = repassesCalculados.map((r) => ({ ...r, limiteContestacao: null }));
+  const saida = { ...completos, hoje, nomes, mapas: { unidades, convenios, procedimentos, locais }, repassesCalculados, acesso };
   ultima = { dados, fila, hoje, saida };
   return saida;
 }
 
 /* ---------- servidor ---------- */
 
-export async function api(metodo, caminho, corpo) {
+// Gravações em andamento e já feitas. Uma leitura que cruzou com uma gravação pode ter saído antes dela: não vale.
+const emCurso = new Set();
+let gravacoes = 0;
+function acompanhar(promessa) {
+  const fim = () => { emCurso.delete(promessa); gravacoes += 1; };
+  emCurso.add(promessa);
+  promessa.then(fim, fim);
+  return promessa;
+}
+
+// Ler uma foto demora e não grava nada: não segura as outras leituras.
+export const api = (metodo, caminho, corpo) => (metodo === 'GET' || caminho === 'assistente/ler' ? falar(metodo, caminho, corpo) : acompanhar(falar(metodo, caminho, corpo)));
+async function falar(metodo, caminho, corpo) {
   let r;
   try {
     r = await pedir(metodo, caminho, corpo);
@@ -77,21 +96,35 @@ export async function api(metodo, caminho, corpo) {
     throw Object.assign(new Error('Sem conexão com a internet. Tente de novo quando o sinal voltar.'), { rede: true });
   }
   if (estado.semRede) definir({ semRede: false });
-  if (r.status === 401 && estado.dados) esquecer();
+  if (r.status === 401 && estado.dados) esquecer({ vencida: true });
   if (!r.ok) throw Object.assign(new Error(r.dados.erro || 'Algo falhou. Tente de novo.'), { status: r.status });
   return r.dados;
 }
 
 export async function recarregar() {
-  const dados = await api('GET', 'dados');
+  let dados;
+  for (let vezes = 0; vezes < 5; vezes++) {
+    await Promise.allSettled(emCurso);
+    const antes = gravacoes;
+    dados = await api('GET', 'dados');
+    if (antes === gravacoes && !emCurso.size) break;
+  }
   guardar('mc.dados', dados);
-  definir({ dados });
+  mostrar(dados);
+}
+function mostrar(dados) {
+  const { id } = dados.usuario;
+  // Cópia guardada antes de existir assinatura: nada fica barrado até chegar a resposta do servidor.
+  dados.assinatura ??= { ...novaAssinatura(hojeISO()), cobranca: 'desligada', codigo: '', indicados: { entraram: 0, valeram: 0 }, cadastro: false };
+  // Guardado antes de existir dono: é de quem está com o app aberto agora.
+  if (id && todaFila().some((f) => !f.dono)) mudarFila((t) => t.map((f) => ({ ...f, dono: f.dono ?? id })));
+  definir({ dados, fila: filaDe(id) });
 }
 
 /** Grava e atualiza a tela. Devolve a resposta do servidor. */
 export async function gravar(metodo, caminho, corpo) {
   const r = await api(metodo, caminho, corpo);
-  await recarregar();
+  await recarregar().catch(() => {}); // já está gravado: dizer que falhou faria a pessoa gravar de novo
   return r;
 }
 
@@ -102,7 +135,7 @@ export async function gravarNaHora(mudar, metodo, caminho, corpo) {
   const dados = mudar(antes);
   definir({ dados });
   try {
-    const envio = vez.then(() => api(metodo, caminho, corpo));
+    const envio = acompanhar(vez.then(() => falar(metodo, caminho, corpo)));
     vez = envio.catch(() => {});
     await envio;
     guardar('mc.dados', estado.dados);
@@ -119,79 +152,168 @@ export function carregarCatalogo() {
   return catalogo;
 }
 
-/* ---------- lançar mesmo sem internet ---------- */
+/* ---------- anotar mesmo sem internet ---------- */
 
-const salvarFila = (fila) => { guardar('mc.fila', fila.length ? fila : null); definir({ fila }); };
+// Cada item é { id, dono, lista, valores, recusado } e fica no aparelho até o servidor confirmar.
+// "lista" são os atendimentos; "valores", os combinados que o médico digitou junto.
+let naMemoria = []; // o que não coube no aparelho: vale enquanto o app estiver aberto
+const dono = () => estado.dados?.usuario.id ?? null;
+const todaFila = () => [...ler('mc.fila', []).map((f) => ({ ...f, id: f.id ?? f.lista[0]?.id, valores: f.valores ?? [] })), ...naMemoria];
+const filaDe = (id) => todaFila().filter((f) => (f.dono ?? null) === (id ?? null));
 
-export async function lancar(lista) {
-  salvarFila([...estado.fila, { lista }]);
-  const r = await enviarFila();
-  if (r.erro) {
-    // O servidor recusou: tira da fila e devolve o motivo para a tela.
-    salvarFila(estado.fila.filter((f) => f.lista !== lista));
-    throw r.erro;
+/** Parte sempre do que está guardado agora, porque outra aba do navegador pode ter mexido. */
+function mudarFila(mudar) {
+  const nova = mudar(todaFila());
+  const coube = () => guardar('mc.fila', nova.length ? nova : null);
+  naMemoria = [];
+  if (!coube()) {
+    guardar('mc.dados', null); // é só uma cópia do que está no servidor: a anotação vale mais
+    if (!coube()) { const guardados = new Set(todaFila().map((f) => f.id)); naMemoria = nova.filter((f) => !guardados.has(f.id)); }
   }
-  return { guardadoNoAparelho: r.semRede };
+  definir({ fila: filaDe(dono()) });
+}
+const trocarItem = (id, x) => mudarFila((t) => t.map((f) => (f.id === id ? { ...f, ...x } : f)));
+const tirarItem = (id) => mudarFila((t) => t.filter((f) => f.id !== id));
+
+/**
+ * Anota os atendimentos e, se vierem, os valores combinados. Funciona sem internet.
+ * Em rede lenta não prende a tela: a anotação já está guardada, e se o servidor recusar depois a faixa do topo avisa.
+ */
+export async function lancar(lista, valores = [], { paciencia = 3000 } = {}) {
+  const { id } = lista[0];
+  const meu = () => estado.fila.find((f) => f.id === id);
+  mudarFila((t) => [...t, { id, dono: dono(), lista, valores }]);
+  let relogio;
+  const envio = (async () => { if (await enviarFila() && meu() && !meu().recusado) await enviarFila(); })(); // a segunda vez é para o que entrou quando o envio anterior já acabava
+  const lenta = await Promise.race([envio.then(() => false), new Promise((ok) => { relogio = setTimeout(ok, paciencia, true); })]);
+  clearTimeout(relogio);
+  if (!estado.dados) throw new Error('Sua sessão venceu. O que você anotou está guardado: entre de novo e eu envio.');
+  const motivo = meu()?.recusado;
+  if (motivo && !lenta) { tirarItem(id); throw Object.assign(new Error(motivo), { status: 400 }); }
+  const soNaMemoria = naMemoria.some((f) => f.id === id);
+  if (soNaMemoria) avisar('Não coube na memória deste aparelho. Não feche o app até a internet voltar.', { erro: true });
+  return { guardadoNoAparelho: Boolean(meu()?.lista.length), soNaMemoria };
 }
 
 let enviando = null;
-export function enviarFila() {
-  enviando ??= (async () => {
-    try {
-      let erro = null;
-      for (const f of [...estado.fila]) {
-        try {
-          await api('POST', 'lancamentos', { lista: f.lista });
-          // Coloca nos dados antes de tirar da fila, para os totais não piscarem.
-          definir((e) => ({ dados: { ...e.dados, lancamentos: [...e.dados.lancamentos, ...f.lista] } }));
-          salvarFila(estado.fila.filter((x) => x !== f));
-        } catch (e) {
-          if (e.rede || e.status === 401 || e.status === 429 || e.status >= 500) return { semRede: true };
-          erro = e;
-          salvarFila(estado.fila.map((x) => (x === f ? Object.assign(f, { recusado: e.message }) : x)));
-        }
-      }
-      guardar('mc.dados', estado.dados);
-      return { erro };
-    } finally { enviando = null; }
-  })();
+/** Manda o que está guardado, um por vez. O que o servidor já recusou só vai de novo quando a pessoa pede. Devolve false se parou no meio. */
+export function enviarFila({ tudo = false } = {}) {
+  enviando ??= mandar(tudo).finally(() => { enviando = null; });
   return enviando;
 }
-export const descartarFila = () => salvarFila([]);
+async function mandar(tudo) {
+  const quem = dono(), tentados = new Set();
+  let comValor = false, seguiu = true;
+  while (quem && seguiu) {
+    const f = estado.fila.find((x) => !tentados.has(x.id) && (tudo || !x.recusado)); // relê a fila: pode ter entrado mais um
+    if (!f || dono() !== quem) break;
+    tentados.add(f.id);
+    comValor ||= f.valores.length > 0;
+    seguiu = await mandarUm(f);
+  }
+  if (comValor && dono() === quem) await recarregar().catch(() => {});
+  return seguiu;
+}
+const passageiro = (e) => e.rede || e.status === 401 || e.status === 429 || e.status >= 500;
+async function mandarUm(f) {
+  if (f.lista.length) {
+    try { await api('POST', 'lancamentos', { lista: f.lista }); } catch (e) {
+      if (passageiro(e)) return false;
+      trocarItem(f.id, { recusado: e.message });
+      return true;
+    }
+    // Coloca nos dados antes de tirar da fila, para os totais não piscarem.
+    if (dono() === f.dono) {
+      const ja = new Set(estado.dados.lancamentos.map((l) => l.id));
+      definir((e) => ({ dados: { ...e.dados, lancamentos: [...e.dados.lancamentos, ...f.lista.filter((l) => !ja.has(l.id))] } }));
+      guardar('mc.dados', estado.dados);
+    }
+  }
+  if (f.valores.length) {
+    trocarItem(f.id, { lista: [], recusado: undefined });
+    try { await api('PUT', 'valores', { lista: f.valores }); } catch (e) { if (passageiro(e)) return false; } // recusado: o atendimento já está anotado
+  }
+  tirarItem(f.id);
+  return true;
+}
+export const descartarRecusados = () => mudarFila((t) => t.filter((f) => !(f.recusado && f.dono === dono())));
+
+/** Apaga anotações: tira da fila as que ainda não foram, com os valores que iam junto, e pede ao servidor as que já foram. Devolve quantas já tinham ido. */
+export async function apagarLancamentos(ids) {
+  await enviando;
+  const naFila = new Set(estado.fila.flatMap((f) => f.lista.map((l) => l.id)).filter((id) => ids.includes(id)));
+  if (naFila.size) {
+    mudarFila((t) => t.flatMap((f) => {
+      const lista = f.lista.filter((l) => !naFila.has(l.id));
+      return lista.length || !f.lista.length ? [{ ...f, lista }] : [];
+    }));
+  }
+  const enviados = ids.filter((id) => !naFila.has(id));
+  for (const id of enviados) await api('DELETE', `lancamentos/${id}`).catch((e) => { if (e.status !== 404) throw e; });
+  if (enviados.length) await recarregar().catch(() => {});
+  return enviados.length;
+}
+
+/** Manda o que está guardado e busca o que mudou em outro aparelho. */
+export async function sincronizar(opcoes) {
+  await enviarFila(opcoes);
+  await recarregar();
+  if (estado.fila.some((f) => !f.recusado)) await enviarFila();
+}
 
 /* ---------- sessão ---------- */
 
-export function esquecer() {
-  for (const k of ['mc.dados', 'mc.rascunho', 'mc.local']) guardar(k, null);
+let conta = 0;
+/** Muda a cada saída: o que a tela lembrava não vale para quem entrar depois. */
+export const contaAberta = () => `${dono()}|${conta}`;
+
+export function esquecer({ vencida = false } = {}) {
+  for (const k of ['mc.dados', 'mc.local', ...(vencida ? [] : ['mc.rascunho'])]) guardar(k, null); // a contagem começada volta para o mesmo médico
   catalogo = null;
+  conta += 1;
+  estado.pergunta?.responder(false);
   // O "Desfazer" de um aviso não vale para a próxima conta.
-  definir({ dados: null, aviso: estado.aviso?.acao ? null : estado.aviso, filtros: { meses: 6, mes: null, unidadeId: '', convenioId: '', uf: '' } });
+  definir({ dados: null, fila: [], sessaoVencida: vencida, pergunta: null, aviso: estado.aviso?.acao ? null : estado.aviso, filtros: { meses: 6, mes: null, unidadeId: '', convenioId: '', uf: '' } });
 }
 export async function entrar(caminho, corpo) {
   await api('POST', caminho, corpo);
   await recarregar();
+  definir({ sessaoVencida: false });
+  enviarFila();
 }
-export async function sair() {
-  await api('DELETE', 'sessao');
-  salvarFila([]);
+/** Fecha a conta neste aparelho e leva junto o que não chegou a ser enviado. */
+export async function sair(caminho = 'sessao', corpo) {
+  const quem = dono();
+  await api('DELETE', caminho, corpo);
+  mudarFila((t) => t.filter((f) => f.dono !== quem));
   location.hash = '#/'; // quem entrar depois começa pelo Início
   definir({ aviso: null }); // um "Desfazer" de antes não vale mais
   esquecer();
 }
+
 export async function iniciar() {
   const copia = ler('mc.dados', null);
-  if (copia) definir({ dados: copia, pronto: true });
-  try {
-    await recarregar();
-    if (estado.fila.length) await enviarFila();
-  } catch (e) {
-    if (e.status === 401) esquecer();
-  }
+  if (copia) { mostrar({ ...copia, usuario: { foto: '', campos: {}, lembretes: { hora: 19, prazo: true, pagamento: true, anotar: true, resumo: true }, ...copia.usuario } }); definir({ pronto: true }); }
+  const tentarDeNovo = () => { if (estado.dados) sincronizar().catch(() => {}); };
+  addEventListener('online', tentarDeNovo);
+  addEventListener('storage', (e) => { if (e.key === 'mc.fila') definir({ fila: filaDe(dono()) }); });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) tentarDeNovo(); });
+  // Rede de hospital cai sem avisar: enquanto faltar algo, tenta de novo sozinho. E percebe quando o dia vira.
+  let dia = hojeISO();
+  setInterval(() => {
+    if (dia !== hojeISO()) { dia = hojeISO(); definir({}); }
+    if (!document.hidden && (estado.semRede || estado.fila.some((f) => !f.recusado))) tentarDeNovo();
+  }, 20e3);
+  await sincronizar().catch(() => {});
   definir({ pronto: true });
-  addEventListener('online', () => { recarregar().then(enviarFila).catch(() => {}); });
-  document.addEventListener('visibilitychange', () => {
-    if (!document.hidden && estado.dados) recarregar().then(() => estado.fila.length && enviarFila()).catch(() => {});
-  });
+}
+
+/** Contato, política, conta de exemplo e quem vende: dependem de como o servidor foi configurado. */
+let sobre = null;
+export function usarSobre() {
+  const [s, setS] = useState(sobre ?? { suporte: '', privacidade: false, demo: true, lefoto: false, empresa: '', site: '' });
+  useEffect(() => { if (!sobre) api('GET', 'sobre').then((r) => { sobre = r; setS(r); }, () => {}); }, []);
+  return s;
 }
 
 /* ---------- avisos, tema e rascunho ---------- */
