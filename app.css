@@ -298,7 +298,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline-offs
 .janela footer .botao { flex: 1; }
 @keyframes subir { from { transform: translateY(var(--de-onde, 100%)); opacity: var(--de-claro, 1); } }
 .aviso-area { position: fixed; inset: calc(12px + env(safe-area-inset-top)) 12px auto; z-index: 30; display: grid; justify-items: center; pointer-events: none; }
-.aviso { display: flex; align-items: center; gap: 10px; max-width: 520px; padding: 12px 16px; border-radius: 10px; background: var(--painel); color: #fff; box-shadow: var(--sombra); animation: descer .38s var(--mola); }
+.aviso { display: flex; align-items: center; gap: 10px; max-width: 520px; padding: 12px 16px; border-radius: 10px; background: var(--painel); color: #fff; box-shadow: var(--sombra), 0 0 0 1px rgb(255 255 255 / .28); animation: descer .38s var(--mola); } /* o contorno separa o aviso da capa e dos painéis, que são do mesmo azul */
 @keyframes descer { from { transform: translateY(-120%) scale(.94); } }
 .aviso.erro { background: #9e1830; }
 .aviso button { min-height: 44px; margin-block: -8px; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; padding: 0 6px; pointer-events: auto; }

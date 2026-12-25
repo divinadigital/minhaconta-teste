@@ -1,7 +1,7 @@
 // Guarda o app no aparelho: ele abre na hora, com sinal fraco ou sem internet.
 // Cada versão tem a sua caixa, cheia de uma vez só, para nunca misturar arquivo novo com antigo.
 // A versão nova espera a pessoa tocar em Atualizar, ou fechar o app. Nada de /api passa por aqui.
-const VERSAO = '9664f53be55e'; // quem entrega o app troca pelo resumo dos arquivos (servidor/versao.js)
+const VERSAO = '82c02579131b'; // quem entrega o app troca pelo resumo dos arquivos (servidor/versao.js)
 const FAMILIA = 'minhaconta-teste-'; // outros apps podem morar no mesmo endereço: só mexe no que é deste
 const CAIXA = FAMILIA + VERSAO;
 const EXTRAS = ['catalogo.json', 'js/exemplo.js'];
