@@ -1,10 +1,10 @@
 // O calendário e a tela de um dia: o que foi atendido e o dinheiro ligado àquela data.
 import { useEffect, useMemo, useRef, useState } from '../../vendor/hooks.js';
-import { Acomodar, Bolao, Botao, BotaoIcone, html, Icone, ir, usarComputador, usarRota, Vazio } from '../ui.js';
+import { Acomodar, Bolao, Botao, BotaoIcone, html, Icone, ir, palavraComprida, usarComputador, usarRota, Vazio } from '../ui.js';
 import { usarDeslizar, usarLado } from '../movimento.js';
-import { competenciaDe, contar, diaDaSemana, diaPorExtenso, diaValido, marcasDosDias, mesLongo, pagamentosDoDia, real, somarDias, somarMeses, ultimoDia } from '../dominio.js';
+import { competenciaDe, contar, diaDaSemana, diaPorExtenso, diaValido, juntar, marcasDosDias, mesLongo, pagamentosDoDia, real, somarDias, somarMeses, TURNOS, ultimoDia } from '../dominio.js';
 import { usarDados } from '../loja.js';
-import { apagarAnotacao, Editar, TURNOS } from './lancamentos.js';
+import { apagarAnotacao, Editar } from './lancamentos.js';
 
 const SEMANA = ['D', 'S', 'T', 'Q', 'Q', 'S', 'S'];
 const PASSOS = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 };
@@ -20,7 +20,7 @@ export function Calendario() {
   const andarMes = (n) => setMes((m) => somarMeses(m, n)), gesto = usarDeslizar(andarMes);
   useEffect(() => { if (aberto) setMes(competenciaDe(aberto)); }, [aberto]);
   useEffect(() => { if (foco) grade.current.querySelector(`[href="#/dia/${foco.dia}"]`)?.focus(); }, [foco]);
-  const marcas = useMemo(() => marcasDosDias(d.lancamentos, d.repassesCalculados), [d.lancamentos, d.repassesCalculados]);
+  const marcas = useMemo(() => marcasDosDias(d.lancamentos, d.pagamentos), [d.lancamentos, d.pagamentos]);
 
   const primeiro = `${mes}-01`;
   const inicio = somarDias(primeiro, -diaDaSemana(primeiro));
@@ -28,6 +28,7 @@ export function Calendario() {
   const dias = Array.from({ length: semanas * 7 }, (_, i) => somarDias(inicio, i));
   const doMes = (x) => x && competenciaDe(x) === mes;
   const alcancavel = [foco?.dia, aberto, d.hoje].find(doMes) ?? primeiro; // a tecla Tab para em um dia só
+  const problemas = new Set(dias.map((x) => marcas.get(x)?.problema)); // a legenda só explica as bolinhas que estão na tela
   const andar = (e) => {
     const de = /\/dia\/(.+)$/.exec(e.target.hash)?.[1];
     if (!de || !PASSOS[e.key]) return;
@@ -47,22 +48,27 @@ export function Calendario() {
       ${SEMANA.map((s, i) => html`<span key=${`s${i}`} aria-hidden="true">${s}</span>`)}
       ${dias.map((x) => {
         const m = marcas.get(x);
-        const nome = [diaPorExtenso(x), m?.qtd && contar(m.qtd, 'atendimento', 'atendimentos'), m?.dinheiro && 'pagamento'].filter(Boolean).join(', ');
-        return html`<a key=${x} href=${`#/dia/${x}`} class=${`${doMes(x) ? '' : 'fora'} ${m?.qtd ? 'fez' : ''} ${m?.dinheiro ? 'pago' : ''}`} title=${nome} aria-label=${nome}
+        const nome = [diaPorExtenso(x), m?.qtd && contar(m.qtd, 'atendimento', 'atendimentos'), m?.dinheiro && (NO_CALENDARIO[m.problema] ?? 'pagamento')].filter(Boolean).join(', ');
+        return html`<a key=${x} href=${`#/dia/${x}`} class=${`${doMes(x) ? '' : 'fora'} ${m?.qtd ? 'fez' : ''} ${m?.dinheiro ? `pago ${m.problema ?? ''}` : ''}`} title=${nome} aria-label=${nome}
           aria-current=${x === aberto ? 'page' : x === d.hoje ? 'date' : undefined} tabindex=${x === alcancavel ? 0 : -1} draggable="false">${Number(x.slice(8))}</a>`;
       })}<${Bolao} alvo="[aria-current=page]" />
     </div>
-    <p class="cal-legenda" aria-hidden="true"><span><i class="fez" />Atendi</span><span><i class="pago" />Pagamento</span></p>
+    <p class="cal-legenda" aria-hidden="true"><span><i class="fez" />Atendi</span><span><i class="pago" />Pagamento</span>${problemas.has('atrasado') && html`<span><i class="pago atrasado" />Atrasou</span>`}${problemas.has('faltando') && html`<span><i class="pago faltando" />Faltou</span>`}</p>
   </section>`;
 }
+const NO_CALENDARIO = { atrasado: 'pagamento atrasado', faltando: 'faltou dinheiro' };
 
 const DINHEIRO = {
-  caiu: ['check-circle', 'recebido', 'Caiu na conta', (r) => r.pago],
-  recuperou: ['check-circle', 'recebido', 'Pagaram o que faltava', (r, v) => v],
-  esperado: ['clock', 'aReceber', 'Dia combinado para pagar', (r, v) => v],
-  cobrou: ['paper-plane-right', 'perdido', 'Você cobrou', (r) => r.faltouNoInicio || r.previsto],
-  prazo: ['warning-circle', 'faltando', 'Último dia para cobrar', (r) => r.partes.faltando],
+  caiu: ['check-circle', 'recebido', 'Caiu na conta'],
+  recuperou: ['check-circle', 'recebido', 'Pagaram o que faltava'],
+  esperado: ['clock', 'aReceber', 'Dia combinado para pagar'],
+  atrasou: ['warning', 'atrasado', 'Era para cair neste dia'],
+  cobrou: ['paper-plane-right', 'perdido', 'Você cobrou'],
+  prazo: ['warning-circle', 'faltando', 'Último dia para cobrar'],
 };
+/** Ícone, cor e frase. Vermelho é só do que falta: quem recebeu uma parte e não recebeu o resto tem falta, não atraso. */
+const comoMostrar = ({ tipo, faltou, repasse }) => (faltou > 0 ? ['warning-circle', 'faltando', `Caiu na conta, e faltaram ${real(faltou)}`]
+  : tipo === 'atrasou' && !repasse.partes.atrasado ? ['warning-circle', 'faltando', 'O resto era para cair neste dia'] : DINHEIRO[tipo]);
 
 export function Dia({ id }) {
   const d = usarDados();
@@ -70,7 +76,7 @@ export function Dia({ id }) {
   const [editando, setEditando] = useState(null);
   const dia = diaValido(id) ?? d.hoje, lado = usarLado(dia);
   const doDia = d.lancamentos.filter((l) => l.data === dia);
-  const dinheiro = pagamentosDoDia(d.repassesCalculados, dia);
+  const dinheiro = pagamentosDoDia(d.pagamentos, dia);
   const qtd = doDia.reduce((s, l) => s + l.qtd, 0);
   const soma = (lista) => lista.reduce((s, l) => s + l.qtd * l.valorUnit, 0);
   const lugares = [...new Set(doDia.map((l) => l.localId))].map((x) => doDia.filter((l) => l.localId === x));
@@ -93,7 +99,7 @@ export function Dia({ id }) {
           <header><${Icone} nome="map-pin" tam=${24} /><h2>${d.nomes.unidade(g[0].unidadeId)}<small>${d.nomes.local(g[0].localId)}</small></h2><strong>${real(soma(g))}</strong></header>
           <${Acomodar} class="anotados">${g.map((l) => html`<li key=${l.id}>
             <b>${l.qtd}</b>
-            <span><strong>${d.nomes.procedimento(l.procedimentoId)}</strong><small>${d.nomes.convenio(l.convenioId)}</small>
+            <span style=${palavraComprida(d.nomes.procedimento(l.procedimentoId))}><strong>${d.nomes.procedimento(l.procedimentoId)}</strong><small>${d.nomes.convenio(l.convenioId)}</small>
               ${[TURNOS[l.turno], l.referencia, l.observacao].some(Boolean) && html`<small>${[TURNOS[l.turno], l.referencia, l.observacao].filter(Boolean).join('. ')}</small>`}</span>
             <span class="anotado-valor">${real(l.qtd * l.valorUnit)}</span>
             <span class="anotado-acoes">${l.pendente ? html`<small>Aguardando internet</small>` : html`<${BotaoIcone} nome="pencil-simple" rotulo="Editar" onClick=${() => setEditando(l)} /><${BotaoIcone} nome="trash" rotulo="Apagar" onClick=${() => apagarAnotacao(d, l)} />`}</span></li>`)}<//></article>`)}
@@ -101,8 +107,8 @@ export function Dia({ id }) {
           : html`<${Vazio} arte="calendario" titulo="Você não anotou nada aqui" acao=${html`<${Botao} icone="plus" onClick=${() => ir(`lancar?dia=${dia}`)}>Anotar neste dia<//>`}>Atendeu e esqueceu de registrar? Ainda dá tempo.<//>`)}
       </section>`}
       ${dinheiro.length > 0 && html`<section class="folha bloco dia-dinheiro" aria-labelledby="dinheiro-do-dia"><h2 id="dinheiro-do-dia">Dinheiro deste dia</h2>
-        <ul>${dinheiro.map(({ tipo, repasse: r, valor }) => { const [icone, parte, frase, quanto] = DINHEIRO[tipo]; return html`<li key=${tipo + r.chave}><a href=${`#/conferir/${r.chave}`} class=${`p-${parte}`}>
-          <${Icone} nome=${icone} tam=${24} /><span><strong>${frase}</strong><small>${d.nomes.unidade(r.unidadeId)}, ${d.nomes.convenio(r.convenioId)}</small><small>Atendimentos de ${mesLongo(r.competencia)}</small></span><b>${real(quanto(r, valor))}</b></a></li>`; })}</ul></section>`}
+        <ul>${dinheiro.map((x) => { const [icone, parte, frase] = comoMostrar(x), r = x.repasse; return html`<li key=${x.tipo + r.chave}><a href=${`#/conferir/${r.chave}`} class=${`p-${parte}`}>
+          <${Icone} nome=${icone} tam=${24} /><span><strong>${frase}</strong><small>${d.nomes.unidade(r.unidadeId)}, ${juntar(r.juntos.map((y) => d.nomes.convenio(y.convenioId)))}</small><small>Atendimentos de ${mesLongo(r.competencia)}</small></span><b>${real(x.valor)}</b></a></li>`; })}</ul></section>`}
     </div>
     ${editando && html`<${Editar} l=${editando} d=${d} aoFechar=${() => setEditando(null)} />`}
   </div>`;

@@ -1,10 +1,10 @@
 import { render } from '../vendor/preact.js';
 import { useEffect, useLayoutEffect, useRef } from '../vendor/hooks.js';
 import { Aviso, Bolao, confirmar, html, Icone, Pergunta, trocarRota, usarRota, Vazio } from './ui.js';
-import { aplicarLetra, aplicarTema, avisar, descartarRecusados, iniciar, sincronizar, tentar, usarDados, usarLoja } from './loja.js';
+import { aplicarLetra, aplicarTema, avisar, descartarRecusados, iniciar, sair, sincronizar, tentar, usarDados, usarLoja } from './loja.js';
 import { chaveDoDeposito, contar, dataCurta } from './dominio.js';
 import { TESTE } from './servidor.js';
-import { ordenarTelas } from './movimento.js';
+import { calmo, ordenarTelas } from './movimento.js';
 import { Ajudante } from './desenhos.js';
 import { ComecarTeste, Entrar, NovaSenha } from './telas/entrar.js';
 import { Inicio } from './telas/inicio.js';
@@ -62,12 +62,14 @@ function Dentro() {
     if (abriu.current) document.getElementById('conteudo')?.focus({ preventScroll: true });
     abriu.current = true;
   }, [tela, tela === 'dia' ? '' : id]);
-  const abertos = d.repassesCalculados.filter((r) => !r.cobrado);
+  const abertos = d.pagamentos.filter((r) => !r.cobrado);
   const avisos = {
     faltando: [abertos.filter((r) => r.situacao === 'faltando').length, 'para cobrar'],
     repasses: [new Set(abertos.filter((r) => r.situacao === 'atrasado').map(chaveDoDeposito)).size, 'para conferir'],
   };
-  const link = ([rota, icone, nome], atual) => html`<a key=${rota} href=${`#/${rota}`} class=${rota === 'lancar' ? 'lancar-nav' : ''} aria-current=${atual === rota ? 'page' : undefined}>
+  // Quem já está em Atendi e toca no + quer contar: a tela leva até lá, em vez de não fazer nada.
+  const irContar = (e) => { const passo = tela === 'lancar' && document.getElementById('quantos'); if (passo) { e.preventDefault(); passo.scrollIntoView({ block: 'start', behavior: calmo() ? 'instant' : 'smooth' }); } };
+  const link = ([rota, icone, nome], atual) => html`<a key=${rota} href=${`#/${rota}`} class=${rota === 'lancar' ? 'lancar-nav' : ''} onClick=${rota === 'lancar' ? irContar : undefined} aria-current=${atual === rota ? 'page' : undefined}>
     <span class="nav-icone"><${Icone} nome=${icone} tam=${24} />${avisos[rota]?.[0] > 0 && html`<b class=${`nav-conta c-${rota}`} aria-label=${avisos[rota].join(' ')}>${avisos[rota][0]}</b>`}</span><span>${nome}</span></a>`;
   const vez = LATERAL.findIndex(([rota]) => rota === marcado);
   const aba = vez < 0 && DE_MAIS.has(marcado) ? LATERAL.length - 1 : vez; // onde a barra para
@@ -86,7 +88,7 @@ function Dentro() {
     </nav>
     <main id="conteudo" tabindex="-1">
       ${TESTE ? html`<p class="faixa">Versão de teste neste aparelho. <a href="#/conta">Recomeçar</a></p>`
-        : d.usuario.demo && html`<p class="faixa">Conta de exemplo, dados inventados. <a href="#/conta">Sair</a></p>`}
+        : d.usuario.demo && html`<p class="faixa">Conta de exemplo, dados inventados. <button type="button" onClick=${() => tentar(() => sair())}>Sair e criar a minha</button></p>`}
       ${(semRede || esperando.length > 0 || recusadas.length > 0) && html`<p class="faixa alerta" role="status"><${Icone} nome="cloud-slash" /><span>${recusadas.length ? `${recusadas.length > 1 ? `${recusadas.length} anotações não foram aceitas` : 'Uma anotação não foi aceita'}: ${recusadas[0].recusado}` : esperando.length ? `${contar(esperando.length, 'anotação guardada', 'anotações guardadas')} neste aparelho, esperando internet.` : 'Sem internet. Pode anotar normalmente; eu envio depois.'}</span>
         ${(esperando.length > 0 || recusadas.length > 0) && html`<button type="button" onClick=${() => tentar(() => sincronizar({ tudo: true }))}>Enviar agora</button>`}${recusadas.length > 0 && html`<button type="button" onClick=${descartar}>Descartar</button>`}</p>`}
       ${!d.acesso.podeAnotar && !/^(assinatura|lancar|assistente)$/.test(tela) && html`<p class="faixa alerta"><${Icone} nome="credit-card" /><span>${situacao(d)[0]}. Você vê e baixa tudo, mas não anota.</span><a href="#/assinatura">Abrir Assinatura</a></p>`}

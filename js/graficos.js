@@ -1,5 +1,5 @@
 // Gráficos do painel. Uma cor por situação do dinheiro, igual em todo o app.
-import { useEffect, useRef, useState } from '../vendor/hooks.js';
+import { useEffect, useLayoutEffect, useRef, useState } from '../vendor/hooks.js';
 import { html, Icone } from './ui.js';
 import { usarChegada } from './movimento.js';
 import { escala, fatiasInteiras, mesCurto, mesLongo, ORDEM_PARTES, PARTES, porcento, real } from './dominio.js';
@@ -24,17 +24,34 @@ export function usarMedida() {
 
 /* ---------- dica que segue o cursor ou o foco ---------- */
 
+const BEIRA = 8, FOLGA = 10; // distância da borda da tela e do que foi tocado
+/** Onde o quadrinho cabe inteiro: em cima do que foi tocado, embaixo ou, sem espaço nos dois, ao lado e tapando o mínimo do gráfico. */
+function lugarDaDica({ width: l, height: a }, alvo, x) {
+  const noMeio = Math.min(Math.max(x - l / 2, BEIRA), innerWidth - BEIRA - l);
+  if (alvo.top - FOLGA - a >= BEIRA) return [noMeio, alvo.top - FOLGA - a];
+  const fundo = innerHeight - BEIRA - a;
+  if (alvo.bottom + FOLGA <= fundo) return [noMeio, alvo.bottom + FOLGA];
+  const esquerda = alvo.right + FOLGA + l <= innerWidth - BEIRA ? alvo.right + FOLGA : alvo.left - FOLGA - l >= BEIRA ? alvo.left - FOLGA - l : noMeio;
+  return [esquerda, alvo.bottom - fundo < BEIRA + a - alvo.top ? Math.max(BEIRA, fundo) : BEIRA];
+}
 function usarDica() {
-  const [dica, setDica] = useState(null);
+  const [dica, setDica] = useState(null), caixa = useRef();
   const abrir = (conteudo) => (e) => {
-    const alvo = e.currentTarget.getBoundingClientRect();
-    const x = e.clientX || alvo.left + alvo.width / 2;
-    setDica({ conteudo, x: Math.min(Math.max(x, 130), innerWidth - 130), y: Math.max(alvo.top, 90) });
+    const alvo = e.currentTarget, r = alvo.getBoundingClientRect();
+    setDica({ conteudo, alvo, topo: r.top, x: e.clientX || r.left + r.width / 2 });
   };
   const fechar = () => setDica(null);
+  useLayoutEffect(() => {
+    if (!dica) return undefined;
+    const [x, y] = lugarDaDica(caixa.current.getBoundingClientRect(), dica.alvo.getBoundingClientRect(), dica.x);
+    Object.assign(caixa.current.style, { left: `${x}px`, top: `${y}px` });
+    const rolou = () => { if (Math.abs(dica.alvo.getBoundingClientRect().top - dica.topo) > 4) fechar(); };
+    addEventListener('scroll', rolou, { passive: true, capture: true });
+    return () => removeEventListener('scroll', rolou, { capture: true });
+  }, [dica]);
   return {
     alvo: (conteudo) => ({ onPointerMove: abrir(conteudo), onPointerLeave: fechar, onFocus: abrir(conteudo), onBlur: fechar }),
-    ver: dica && html`<div class="dica" style=${{ left: `${dica.x}px`, top: `${dica.y}px` }} role="tooltip">${dica.conteudo}</div>`,
+    ver: dica && html`<div class="dica" ref=${caixa} role="tooltip">${dica.conteudo}</div>`,
   };
 }
 const DicaPartes = ({ titulo, partes }) => html`<strong>${titulo}</strong>

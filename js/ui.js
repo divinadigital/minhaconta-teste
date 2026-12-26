@@ -77,9 +77,14 @@ export const novoId = () => crypto.randomUUID?.() ?? '10000000-1000-4000-8000-10
 export const BotaoIcone = ({ nome, rotulo, ...resto }) =>
   html`<button type="button" class="botao-icone" aria-label=${rotulo} title=${rotulo} ...${resto}><${Icone} nome=${nome} /></button>`;
 
+/** O estilo de um nome que pode ter uma palavra bem comprida (Esofagogastroduodenoscopia): o que está ao lado desce, em vez de a palavra partir. */
+export function palavraComprida(nome) {
+  const maior = Math.max(0, ...[nome].flat().filter((x) => typeof x === 'string').join(' ').split(/\s+/).map((x) => x.length));
+  return { '--letras': maior, ...(maior > 18 && { hyphens: 'auto', WebkitHyphens: 'auto' }) }; // se nem assim couber, parte na sílaba, com hífen
+}
 export function Interruptor({ ligado, aoMudar, rotulo, ajuda, escondeRotulo }) {
   return html`<button type="button" role="switch" aria-checked=${String(Boolean(ligado))} aria-label=${escondeRotulo ? rotulo : undefined} class="interruptor" onClick=${() => aoMudar(!ligado)}>
-    ${!escondeRotulo && html`<span class="interruptor-texto"><span>${rotulo}</span>${ajuda && html`<small>${ajuda}</small>`}</span>`}
+    ${!escondeRotulo && html`<span class="interruptor-texto" style=${palavraComprida(rotulo)}><span>${rotulo}</span>${ajuda && html`<small>${ajuda}</small>`}</span>`}
     <span class="trilho"><span class="pino" /></span>
   </button>`;
 }
@@ -255,6 +260,7 @@ export function Janela({ titulo, aoFechar, children, rodape, larga }) {
 }
 
 /** Pergunta antes de algo que não tem volta. Devolve true ou false. */
+/** Responde true ou false. Com "senao", que é o nome do outro caminho, responde também 'senao'. */
 export const confirmar = (opcoes) => new Promise((responder) => definir({ pergunta: { ...opcoes, responder } }));
 export function Pergunta() {
   const { pergunta: p } = usarLoja();
@@ -267,7 +273,7 @@ export function Pergunta() {
   if (!p) return null;
   const fechar = (r) => { definir({ pergunta: null }); p.responder(r); };
   return html`<${Janela} titulo=${p.titulo} aoFechar=${() => fechar(false)} rodape=${html`
-    <${Botao} estilo="secundario" onClick=${() => fechar(false)}>Cancelar<//>
+    <${Botao} estilo="secundario" onClick=${() => fechar(p.senao ? 'senao' : false)}>${p.senao ?? 'Cancelar'}<//>
     <${Botao} estilo=${p.perigo ? 'perigo' : 'principal'} onClick=${() => fechar(true)}>${p.acao}<//>`}>
     <p>${p.texto}</p><//>`;
 }

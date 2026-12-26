@@ -105,6 +105,7 @@ export function montarExemplo(hoje) {
 
     // pagamentos: o que já venceu foi conferido, com falhas típicas; alguns ficam sem conferir
     for (const [k, itens] of soma) {
+      if (![...itens.values()].some((i) => i.valor)) continue; // mês só de retornos, sem nada a receber
       const [localId, c, competencia] = k.split('|');
       const vence = somarDias(ultimoDia(competencia), m.prazo);
       if (vence >= hoje || (vence > somarDias(hoje, -25) && r() < 0.45)) continue;
@@ -131,7 +132,7 @@ export function montarExemplo(hoje) {
       if (falta > 0 && pagoEm < somarDias(hoje, -40)) {
         const cobrou = somarDias(pagoEm, inteiroEntre(2, 6));
         repasse.contestadoEm = cobrou;
-        evento(cobrou, 'cobrar', null);
+        evento(cobrou, 'cobrar', falta);
         if (r() < 0.55) {
           const voltou = somarDias(cobrou, inteiroEntre(8, 25));
           repasse.recuperado = r() < 0.75 ? falta : Math.round(falta * 0.6);

@@ -5,7 +5,7 @@ import { cancelarSimulada, conferirAnotacao, conferirLugar, escolher, novaAssina
 import { hojeISO } from './dominio.js';
 import { montarExemplo } from './exemplo.js';
 import {
-  data, EM_USO, Erro, idDeLancamento, inteiro, lerAcao, lerCampos, lerFoto, lerItens, lerLancamento, lerLembretes, lerLista, lerLocais, lerLocal, lerProcedimento, lerUnidade, LEMBRETES_PADRAO, mes, PROCEDIMENTOS_INICIAIS, recusar, texto,
+  conferirTeto, CONVENIOS_DE_TODOS, data, EM_USO, Erro, idDeLancamento, inteiro, juntarPartes, lerAcao, lerCampos, lerFoto, lerLancamento, lerLembretes, lerLista, lerLocais, lerLocal, lerPagamento, lerProcedimento, lerUnidade, LEMBRETES_PADRAO, mes, PROCEDIMENTOS_INICIAIS, recusar, somaPaga, texto,
 } from './regras.js';
 
 export const TESTE = true;
@@ -51,6 +51,22 @@ function garantirRepasse(d, k) {
   if (!d.repasses.includes(r)) d.repasses.push(r);
   return r;
 }
+/** Esse pedido já foi atendido; só a resposta se perdeu. */
+const jaValeu = (r, pedido) => pedido && r.eventos.some((e) => e.pedido === pedido);
+function registrarEvento(r, quando, tipo, valor, pedido) {
+  r.eventos.push({ quando, tipo, valor, texto: '', ...(pedido && { pedido }) });
+  conferirTeto('eventosDoRepasse', r.eventos.length);
+}
+/* Quanto cabe em uma conta. Conferido depois de mudar os dados: se passou, a rota recusa e nada é guardado. */
+const somar = (lista, n) => lista.reduce((s, x) => s + n(x), 0);
+const QUANTOS = {
+  anotacoes: (d) => d.lancamentos.length, letras: (d) => somar(d.lancamentos, (l) => [...(l.referencia ?? ''), ...(l.observacao ?? '')].length),
+  unidades: (d) => d.unidades.length, locais: (d) => somar(d.unidades, (u) => u.locais.length), convenios: (d) => d.convenios.filter((c) => c.proprio).length, procedimentos: (d) => d.procedimentos.length,
+  excecoes: (d) => somar(d.unidades, (u) => u.convenios.length), valores: (d) => d.valores.length,
+  repasses: (d) => d.repasses.length, itens: (d) => somar(d.repasses, (r) => r.itens.length), eventos: (d) => somar(d.repasses, (r) => r.eventos.length),
+};
+const conferirTamanho = (d, ...oQue) => { for (const o of oQue) conferirTeto(o, QUANTOS[o](d), d.usuario.demo); };
+const comTexto = (lista) => (lista.some((l) => l.referencia || l.observacao) ? ['letras'] : []);
 /** Só apaga o que nunca foi usado; o resto se desativa, para o histórico continuar fechando. */
 function semUso(d, campo, id) {
   const usado = d.lancamentos.some((l) => l[campo] === id) || d.repasses.some((r) => (campo === 'procedimentoId' ? r.itens.some((i) => i.procedimentoId === id) : r[campo] === id && r.recebidoEm));
@@ -96,6 +112,7 @@ const rotas = {
   'POST convenios': ({ d, corpo }) => {
     const nome = semRepetir(d, texto(corpo.nome, 'nome do convênio')), id = novoId();
     d.convenios.push({ id, nome, modalidade: 'Cadastrado por você', proprio: true, ativo: true });
+    conferirTamanho(d, 'convenios');
     return { id };
   },
   'PUT convenios/:id': ({ d, id, corpo }) => { achar(d.convenios.filter((c) => c.proprio), id, 'Convênio').nome = semRepetir(d, texto(corpo.nome, 'nome do convênio'), id); },
@@ -117,6 +134,7 @@ const rotas = {
     const campos = lerUnidade(corpo), locais = lerLocais(corpo.locais), id = novoId();
     podeLigarLugar(d);
     d.unidades.push({ id, ...campos, ativo: true, locais: locais.map((l) => ({ id: novoId(), ...lerLocal(l), ativo: true })), convenios: [] });
+    conferirTamanho(d, 'unidades', 'locais');
     return { id };
   },
   'PUT unidades/:id': ({ d, id, corpo }) => {
@@ -133,6 +151,7 @@ const rotas = {
   'POST unidades/:id/locais': ({ d, id, corpo }) => {
     const u = achar(d.unidades, id, 'Unidade'), novo = novoId();
     u.locais.push({ id: novo, ...lerLocal(corpo), ativo: true });
+    conferirTamanho(d, 'locais');
     return { id: novo };
   },
   'PUT unidades/:id/convenios': ({ d, id, corpo }) => {
@@ -140,6 +159,7 @@ const rotas = {
     achar(d.convenios, corpo.convenioId, 'Convênio');
     const regra = { convenioId: corpo.convenioId, ativo: Boolean(corpo.ativo), prazoDias: inteiro(corpo.prazoDias, 'prazo', { max: 365, opcional: true }) };
     u.convenios = [...u.convenios.filter((c) => c.convenioId !== corpo.convenioId), regra];
+    conferirTamanho(d, 'excecoes');
   },
   'PUT locais/:id': ({ d, id, corpo }) => { Object.assign(unidadeDoLocal(d, id).locais.find((l) => l.id === id), lerLocal(corpo), { ativo: Boolean(corpo.ativo ?? true) }); },
   'DELETE locais/:id': ({ d, id }) => {
@@ -150,7 +170,7 @@ const rotas = {
     d.valores = d.valores.filter((v) => v.localId !== id);
   },
 
-  'POST procedimentos': ({ d, corpo }) => { const id = novoId(); d.procedimentos.push({ id, ...lerProcedimento(corpo), ativo: true }); return { id }; },
+  'POST procedimentos': ({ d, corpo }) => { const id = novoId(); d.procedimentos.push({ id, ...lerProcedimento(corpo), ativo: true }); conferirTamanho(d, 'procedimentos'); return { id }; },
   'PUT procedimentos/:id': ({ d, id, corpo }) => { Object.assign(achar(d.procedimentos, id, 'Procedimento'), lerProcedimento(corpo), { ativo: Boolean(corpo.ativo ?? true) }); },
   'DELETE procedimentos/:id': ({ d, id }) => {
     achar(d.procedimentos, id, 'Procedimento');
@@ -171,6 +191,7 @@ const rotas = {
       d.valores = d.valores.filter((x) => Object.keys(k).some((c) => x[c] !== k[c]));
       if (valor !== null) d.valores.push({ ...k, valor });
     }
+    conferirTamanho(d, 'valores');
   },
 
   'POST lancamentos': ({ d, corpo }) => {
@@ -180,43 +201,43 @@ const rotas = {
       const id = idDeLancamento(l.id), novo = lancamento(d, l);
       if (!d.lancamentos.some((x) => x.id === id)) d.lancamentos.push({ id, ...novo });
     }
+    conferirTamanho(d, 'anotacoes', ...comTexto(lista));
   },
   'PUT lancamentos/:id': ({ d, id, corpo }) => {
     const l = achar(d.lancamentos, id, 'Lançamento');
     if (corpo.data !== l.data) conferirAnotacao(d.assinatura, [corpo.data], hojeISO()); // mudar de dia vale como anotar no dia novo
     Object.assign(l, lancamento(d, corpo));
+    conferirTamanho(d, ...comTexto([corpo]));
   },
   'DELETE lancamentos/:id': ({ d, id }) => { achar(d.lancamentos, id, 'Lançamento'); d.lancamentos = d.lancamentos.filter((l) => l.id !== id); },
 
   'PUT repasses': ({ d, corpo }) => {
     for (const c of lerLista(corpo.lista, 'Nada para conferir.')) {
-      const k = chave(d, c);
-      const recebidoEm = data(c.recebidoEm, 'data do pagamento'), totalPago = inteiro(c.totalPago, 'total recebido', { opcional: true });
-      const motivo = texto(c.motivo, 'motivo', { obrigatorio: false, max: 40 });
-      const itens = totalPago !== null ? [] : lerItens(c.itens).map((i) => {
-        achar(d.procedimentos, i.procedimentoId, 'Procedimento');
-        const valorPago = inteiro(i.valorPago, 'valor pago');
-        return { procedimentoId: i.procedimentoId, qtdPaga: inteiro(i.qtdPaga, 'quantidade paga', { max: 1e5 }), valorPago };
-      });
+      const k = chave(d, c), { parte, somar, pedido } = lerPagamento(c);
+      for (const i of parte.itens) achar(d.procedimentos, i.procedimentoId, 'Procedimento');
       const r = garantirRepasse(d, k);
+      if (jaValeu(r, pedido)) continue;
+      const maisUma = somar && r.recebidoEm != null;
       // A cobrança de um atraso termina quando o dinheiro cai: se veio menos, é uma pendência nova.
       if (!r.recebidoEm) Object.assign(r, { contestadoEm: null, situacao: 'aberto' });
-      Object.assign(r, { recebidoEm, totalPago, motivo, itens });
-      r.eventos.push({ quando: recebidoEm, tipo: 'conferido', valor: totalPago ?? itens.reduce((s, i) => s + i.valorPago, 0), texto: '' });
+      Object.assign(r, maisUma ? juntarPartes(r, parte) : parte);
+      registrarEvento(r, parte.recebidoEm, maisUma ? 'somar' : 'conferido', somaPaga(parte), pedido);
     }
+    conferirTamanho(d, 'repasses', 'itens', 'eventos');
   },
-  'DELETE repasses': ({ d, corpo }) => { const r = acharRepasse(d, chave(d, corpo)); d.repasses = d.repasses.filter((x) => x !== r); },
+  'DELETE repasses': ({ d, corpo }) => { const saem = lerLista(corpo.chaves ?? [corpo], 'Escolha um repasse.').map((c) => acharRepasse(d, chave(d, c))); d.repasses = d.repasses.filter((x) => !saem.includes(x)); },
   'POST repasses/acao': ({ d, corpo }) => {
-    const { chaves, quando, acao, valor, pedido } = lerAcao(corpo);
-    for (const c of chaves) {
+    const { chaves, quando, acao, pedido } = lerAcao(corpo);
+    for (const { valor, ...c } of chaves) {
       const r = garantirRepasse(d, chave(d, c));
-      if (pedido && r.eventos.some((e) => e.pedido === pedido)) continue;
-      if (acao === 'cobrar') Object.assign(r, { contestadoEm: quando, situacao: 'aberto' });
+      if (jaValeu(r, pedido)) continue;
+      if (acao === 'cobrar') r.contestadoEm = quando; // o que ele deixou para lá continua assim
       if (acao === 'recuperar') r.recuperado += valor;
       if (acao === 'encerrar') r.situacao = 'encerrado';
       if (acao === 'reabrir') r.situacao = 'aberto';
-      r.eventos.push({ quando, tipo: acao, valor, texto: '', ...(pedido && { pedido }) });
+      registrarEvento(r, quando, acao, valor, pedido);
     }
+    conferirTamanho(d, 'repasses', 'eventos');
   },
 };
 const padroes = Object.entries(rotas).map(([r, fn]) => ({ fn, padrao: new RegExp(`^${r.replace(':id', '([\\w-]+)')}$`) }));
@@ -224,12 +245,13 @@ const padroes = Object.entries(rotas).map(([r, fn]) => ({ fn, padrao: new RegExp
 async function atender(metodo, caminho, corpo) {
   const pedido = `${metodo} ${caminho}`;
   if (pedido === 'GET catalogo') return lerCatalogo();
+  if (/^GET convite\//.test(pedido)) return { vale: /^[A-HJKMNP-Z2-9]{6}$/i.test(caminho.slice(8)) }; // aqui não há outras contas: basta parecer um código
   if (pedido === 'POST demo' || pedido === 'POST contas') conferirGuarda();
   if (pedido === 'POST demo') return salvar(montarExemplo(data(corpo.hoje, 'hoje')));
   if (pedido === 'POST contas') {
     return salvar({
       usuario: { nome: texto(corpo.nome, 'nome'), email: '', especialidade: texto(corpo.especialidade, 'especialidade', { obrigatorio: false }), campos: {}, demo: false },
-      convenios: [{ id: 'cat-particular', nome: 'Particular', modalidade: 'Sem convênio', proprio: false, ativo: true }],
+      convenios: CONVENIOS_DE_TODOS.map(([id, nome]) => ({ id, nome, modalidade: 'Sem convênio', proprio: false, ativo: true })),
       procedimentos: PROCEDIMENTOS_INICIAIS.map(([nome, tipo]) => ({ id: novoId(), nome, tipo, codigo: '', ativo: true })),
       unidades: [], valores: [], lancamentos: [], repasses: [],
       assinatura: { ...novaAssinatura(hojeISO()), convidado: Boolean(corpo.indicacao) },

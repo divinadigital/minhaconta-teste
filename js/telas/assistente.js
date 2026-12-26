@@ -1,9 +1,10 @@
 // Conversa com o assistente dentro do app. É a mesma conversa do WhatsApp, com o mesmo cérebro.
-import { useEffect, useRef, useState } from '../../vendor/hooks.js';
+import { useEffect, useMemo, useRef, useState } from '../../vendor/hooks.js';
 import { Cabeca, html, Icone } from '../ui.js';
 import { Ajudante } from '../desenhos.js';
-import { conversar, frasesDeExemplo, plural, semEntender } from '../assistente.js';
+import { conversar, frasesDeExemplo, ondeParar, plural, semEntender } from '../assistente.js';
 import { aceita } from '../dominio.js';
+import { PAGO_PELA_UNIDADE, PARTICULAR } from '../regras.js';
 import { mensagemDoDia } from '../lembretes.js';
 import { apagarLancamentos, api, avisar, contaAberta, lancar, recarregar, usarDados, usarLoja, usarSobre } from '../loja.js';
 import { TESTE } from '../servidor.js';
@@ -59,6 +60,18 @@ export function Assistente() {
   if (!d.acesso.podeAnotar && !semRede) return html`<${Cabeca} titulo="Assistente" /><${SemAnotar} d=${d} />`;
   return html`<${Conversa} />`;
 }
+/** Leva a tela até o que veio depois da última frase da pessoa. A caixa de escrever fica presa embaixo e cobre o que está atrás dela. */
+function mostrarResposta(falas, escrever) {
+  const minha = [...falas.querySelectorAll('.fala.minha')].at(-1), novas = [];
+  for (let e = minha?.nextElementSibling; e; e = e.nextElementSibling) novas.push(e);
+  if (!novas.length) return;
+  const y = (e, lado, folga = 0) => e.getBoundingClientRect()[lado] + scrollY + folga, botao = novas.map((e) => e.matches('.opcoes') && e.querySelector('button, a')).find(Boolean);
+  const livre = innerHeight - (parseFloat(getComputedStyle(escrever).bottom) || 0) - escrever.offsetHeight;
+  const top = ondeParar({ pergunta: y(minha, 'top', -14), resposta: y(novas[0], 'top', -14), botao: botao ? y(botao, 'bottom', 14) : 0, fim: y(novas.at(-1), 'bottom', 14), livre });
+  scrollTo({ top: Math.max(0, top), behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+}
+/** As telas que a resposta pode abrir com um toque. */
+const ABRIR = { assinatura: 'Assinatura', numeros: 'Meus números', convenios: 'Convênios', lancamentos: 'Tudo que anotei', unidades: 'Onde eu atendo', procedimentos: 'O que eu faço', lembretes: 'Lembretes', cadastros: 'Mais' };
 function Conversa() {
   const d = usarDados();
   const quem = contaAberta();
@@ -69,14 +82,14 @@ function Conversa() {
   const leFoto = usarSobre().lefoto && !TESTE && !d.usuario.demo;
   const [ouvindo, setOuvindo] = useState(null);
   const agora = useRef(); agora.current = d;
-  const fim = useRef(), caixa = useRef(), arquivo = useRef(), mandar = useRef();
+  const conversa = useRef(), escrever = useRef(), caixa = useRef(), arquivo = useRef(), mandar = useRef();
   const temConversa = c.falas.length > 0;
 
   useEffect(() => { atual = setC; setC(guardada); return () => { if (atual === setC) atual = null; }; }, []);
-  useEffect(() => { if (temConversa) fim.current?.scrollIntoView({ block: 'end', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); }, [c.falas.length, ocupado]);
+  useEffect(() => { if (temConversa && conversa.current) mostrarResposta(conversa.current, escrever.current); }, [c.falas.length, ocupado]);
   useEffect(() => () => ouvindo?.abort(), [ouvindo]);
 
-  const entender = (entrada) => conversar({ dados: agora.current, hoje: agora.current.hoje, estado: guardada.estado, entrada });
+  const entender = (entrada) => conversar({ dados: agora.current, hoje: agora.current.hoje, estado: guardada.estado, entrada, leFoto: Boolean(leFoto) });
   /** Um passo da conversa: entende, grava o que foi confirmado e responde. */
   const passo = (entrada, minha) => responder(minha, async () => {
     const antes = guardada.estado;
@@ -85,7 +98,7 @@ function Conversa() {
       const lido = await api('POST', 'assistente/ler', { texto: entrada.texto }).catch(() => null);
       if (lido?.itens?.length) r = entender({ lido });
     }
-    if (r.naoEntendi) return { estado: antes, respostas: [...r.respostas, semEntender(antes)] };
+    if (r.naoEntendi) return { estado: antes, respostas: [...r.respostas, semEntender(antes, agora.current)] };
     const guardado = await cumprir(r.acoes), ultima = r.respostas.at(-1);
     if (guardado && ultima) ultima.texto += ' Está guardado neste aparelho. Eu envio quando a internet voltar.';
     return r;
@@ -120,21 +133,20 @@ function Conversa() {
     await responder({ imagem, texto: 'Foto enviada' }, async () => entender({ lido: await api('POST', 'assistente/ler', { imagem: imagem.slice(imagem.indexOf(',') + 1) }).catch((x) => { throw Object.assign(x, { oque: '' }); }) }));
   }
 
-  const frases = frasesDeExemplo(d);
+  const frases = useMemo(() => frasesDeExemplo(d, d.hoje), [d]);
   const semCadastro = !d.unidades.some((u) => u.ativo);
   return html`<div class="conversa">
     <header class="conversa-topo"><${Ajudante} altura=${76} /><div><h1>Conte o seu dia</h1><p>${Fala ? 'Escreva ou fale' : 'Escreva'} do seu jeito. Eu mostro o que entendi antes de anotar.${leFoto && ' Na foto, cubra o nome dos pacientes.'}</p></div></header>
     ${semCadastro ? html`<p class="fala">Antes de começar, preciso saber onde você atende. <a href="#/unidades?nova=1">Cadastrar meu primeiro lugar</a></p>` : html`
-    <div class="falas" role="log" aria-label="Conversa com o assistente">
+    <div ref=${conversa} class="falas" role="log" aria-label="Conversa com o assistente">
       ${!temConversa && html`<p class="fala">Oi! O que você atendeu hoje? Toque em um exemplo ou escreva o seu.</p>
         <div class="opcoes lista">${frases.map((f) => html`<button type="button" key=${f} onClick=${() => passo({ texto: f }, { texto: f })}>${f}</button>`)}</div>`}
       ${c.falas.map((f, i) => html`<div key=${f.id} class=${`fala ${f.minha ? 'minha' : ''}`}>${f.imagem && html`<img src=${f.imagem} alt="Foto que você enviou" />`}${f.som && html`<${Icone} nome="microphone" />`}${f.texto}</div>
-        ${f.rota === 'assinatura' && html`<div class="opcoes"><a class="botao secundario" href="#/assinatura"><span>Abrir Assinatura</span></a></div>`}
+        ${ABRIR[f.rota] && html`<div class="opcoes"><a class="botao secundario" href=${`#/${f.rota}`}><span>Abrir ${ABRIR[f.rota]}</span></a></div>`}
         ${i === c.falas.length - 1 && f.opcoes?.length > 0 && html`<${Opcoes} lista=${f.opcoes} aoEscolher=${(o) => passo({ opcao: o.id }, { texto: o.nome })} travado=${ocupado} />`}`)}
       ${ocupado && html`<p class="fala" role="status">Só um instante</p>`}
-      <span ref=${fim} />
     </div>
-    <form class="escrever" onSubmit=${enviar}>
+    <form ref=${escrever} class="escrever" onSubmit=${enviar}>
       <textarea ref=${caixa} rows="1" maxlength="1000" aria-label="Sua mensagem" placeholder=${ouvindo ? 'Pode falar' : 'Escreva aqui'} value=${texto} onInput=${(e) => setTexto(e.target.value)}
         onKeyDown=${(e) => { if (e.key === 'Enter' && !e.shiftKey) enviar(e); }} />
       <div class="escrever-botoes">
@@ -164,7 +176,7 @@ function Experimente({ d, aoFoto, aoAudio, aoLembrete }) {
 /** Monta um exemplo com os cadastros da pessoa, para a resposta fazer sentido para ela. */
 function exemploDe(d) {
   const [u] = d.unidades.filter((x) => x.ativo && x.locais.some((l) => l.ativo));
-  const daqui = d.convenios.filter((c) => c.ativo && c.id !== 'cat-particular' && aceita(u, c.id));
+  const daqui = d.convenios.filter((c) => c.ativo && ![PARTICULAR, PAGO_PELA_UNIDADE].includes(c.id) && aceita(u, c.id));
   const temValor = (p) => d.valores.some((v) => [u?.id, null].includes(v.unidadeId) && v.procedimentoId === p.id);
   const [p1, p2] = d.procedimentos.filter((p) => p.ativo && p.tipo !== 'plantao').sort((a, b) => temValor(b) - temValor(a));
   if (!daqui.length || !p2) return null;

@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from '../../vendor/hooks.js';
 import { Bolao, Botao, Cabeca, Campo, CampoDinheiro, confirmar, Contador, html, Icone, ir, Janela, novoId, Segmentos, usarRota, Valor, valorInvalido, VALOR_INVALIDO, Vazio } from '../ui.js';
 import { despedir, jogarMoeda, usarAcomodar, usarLado, vibrar } from '../movimento.js';
-import { aceita, contar, dataCurta, dataLonga, diaValido, real, soContagem, somarDias, valorCombinado } from '../dominio.js';
-import { apagarLancamentos, avisar, gravar, lancar, memoria, obter, tentar, usarDados, usarLoja } from '../loja.js';
+import { aceita, contar, dataCurta, dataLonga, diaValido, mudarDeLugar, real, somarDias, valorCombinado } from '../dominio.js';
+import { apagarLancamentos, avisar, fecharAviso, gravar, lancar, memoria, obter, tentar, usarDados, usarLoja } from '../loja.js';
+import { PAGO_PELA_UNIDADE, PARTICULAR } from '../regras.js';
 import { SemAnotar } from './assinatura.js';
 
 const chaveLinha = (convenioId, procedimentoId) => `${convenioId}|${procedimentoId}`;
@@ -26,8 +27,10 @@ function Formulario() {
   const pedido = diaValido(busca.dia) && busca.dia <= d.hoje ? busca.dia : null; // veio do calendário
   const [outroRascunho] = useState(() => Boolean(pedido && guardado && guardado.data !== pedido));
   const [r, setR] = useState(() => (guardado && !outroRascunho ? guardado : { dono: quem, data: pedido ?? d.hoje, localId: memoria.ler('mc.local', null), linhas: {}, turno: '', observacao: '' }));
+  const doAviso = useRef(), avisarAqui = (texto, acao) => { doAviso.current = avisar(texto, { acao }); };
   useEffect(() => {
-    if (outroRascunho) avisar(`Você tinha contado atendimentos do dia ${dataCurta(guardado.data)} sem anotar.`, { acao: { nome: 'Voltar a eles', fazer: () => setR(guardado) } });
+    if (outroRascunho) avisarAqui(`Você tinha contado atendimentos do dia ${dataCurta(guardado.data)} sem anotar.`, { nome: 'Voltar a eles', fazer: () => setR(guardado) });
+    return () => fecharAviso(doAviso.current); // o botão dele mexe nesta contagem: em outra tela, não faria nada
   }, []);
   const [convenioId, setConvenioId] = useState(null);
   const [escolhendo, setEscolhendo] = useState(false);
@@ -77,8 +80,10 @@ function Formulario() {
   // Os mais usados neste local vêm primeiro.
   const usoConvenio = new Map();
   for (const l of d.lancamentos) if (l.unidadeId === unidade.id) usoConvenio.set(l.convenioId, (usoConvenio.get(l.convenioId) ?? 0) + 1);
-  const convenios = d.convenios.filter((c) => c.ativo && aceita(unidade, c.id)).sort((a, b) => (usoConvenio.get(b.id) ?? 0) - (usoConvenio.get(a.id) ?? 0));
-  const convenio = convenios.find((c) => c.id === convenioId) ?? convenios[0];
+  const noFim = (c) => [PARTICULAR, PAGO_PELA_UNIDADE].indexOf(c.id); // sem histórico, primeiro os convênios que ele mesmo ligou
+  const convenios = d.convenios.filter((c) => c.ativo && aceita(unidade, c.id)).sort((a, b) => (usoConvenio.get(b.id) ?? 0) - (usoConvenio.get(a.id) ?? 0) || noFim(a) - noFim(b));
+  const convenio = convenios.find((c) => c.id === convenioId) ?? convenios[0], casa = convenios.find((c) => c.id === PAGO_PELA_UNIDADE);
+  const abrirConvenio = (c) => { setConvenioId(c.id); setOrdemDoConvenio(convenios.indexOf(c)); setTodos(false); };
 
   const valorDe = (cId, pId) => r.linhas[chaveLinha(cId, pId)]?.valor ?? valorCombinado(d.valores, { unidadeId: unidade.id, localId: local.id, convenioId: cId, procedimentoId: pId });
   const mexer = (cId, pId, mudanca) => setR((x) => {
@@ -111,6 +116,25 @@ function Formulario() {
     if (fora) avisar(`${contar(fora, 'item ficou', 'itens ficaram')} de fora: você desligou.`);
   }
 
+  /** Leva a tela e o cursor até o valor que falta. Devolve se achou o campo. */
+  function irAoValor(procedimentoId) {
+    const linha = [...document.querySelectorAll('.lancar .linhas li')].find((li) => li.dataset.id === procedimentoId), campo = linha?.querySelector('.dinheiro input');
+    if (!campo) return false;
+    linha.scrollIntoView({ block: 'center' }); // a linha toda: o aviso no alto da tela não pode cobrir a pergunta
+    campo.focus({ preventScroll: true });
+    return true;
+  }
+  /** O plantão foi contado no convênio que estava aberto, mas quem paga é o próprio lugar: a contagem muda de convênio. */
+  function passarParaCasa(p) {
+    const de = chaveLinha(convenio.id, p.id), para = chaveLinha(casa.id, p.id), eram = { [de]: r.linhas[de], [para]: r.linhas[para] };
+    const semVazias = (linhas) => Object.fromEntries(Object.entries(linhas).filter(([, l]) => l));
+    const { valor, definir, ...contagem } = eram[de], temValor = valorDe(casa.id, p.id) != null;
+    setR((x) => ({ ...x, linhas: semVazias({ ...x.linhas, [de]: null, [para]: { ...eram[para], ...(temValor ? contagem : eram[de]), qtd: contagem.qtd + (eram[para]?.qtd ?? 0) } }) }));
+    const mostrar = (c) => { abrirConvenio(c); requestAnimationFrame(() => { if (c === casa && !temValor && valor == null && irAoValor(p.id)) return; const ficha = document.querySelector('.lancar .fichas [aria-pressed="true"]'); ficha?.scrollIntoView({ block: 'center' }); ficha?.focus({ preventScroll: true }); }); };
+    mostrar(casa);
+    avisarAqui('Passei para Pago pela unidade.', { nome: 'Desfazer', fazer: () => { setR((x) => ({ ...x, linhas: semVazias({ ...x.linhas, ...eram }) })); mostrar(convenio); } });
+  }
+
   async function trocarLugar(u, l) {
     setEscolhendo(false);
     const fora = cheias.filter((x) => !aceita(u, x.convenioId));
@@ -122,7 +146,7 @@ function Formulario() {
     setConvenioId(null);
     setR((x) => {
       const linhas = Object.fromEntries(Object.entries(x.linhas).filter(([k]) => aceita(u, k.split('|')[0])));
-      return { ...x, localId: l.id, linhas: u.id === unidade.id ? linhas : soContagem(linhas) };
+      return { ...x, localId: l.id, linhas: mudarDeLugar(linhas, d.valores, { unidadeId: unidade.id, localId: local.id }, { unidadeId: u.id, localId: l.id }) };
     });
   }
 
@@ -132,6 +156,7 @@ function Formulario() {
     if (semValor.length) {
       setConvenioId(semValor[0].convenioId);
       setTodos(true);
+      requestAnimationFrame(() => irAoValor(semValor[0].procedimentoId));
       return avisar(`Falta o valor de ${d.nomes.procedimento(semValor[0].procedimentoId)} em ${d.nomes.convenio(semValor[0].convenioId)}.`, { erro: true });
     }
     setSalvando(true);
@@ -186,10 +211,10 @@ function Formulario() {
       <h2 class="passo"><b>2</b>Qual convênio</h2>
       <div class="fichas grandes" role="group" aria-label="Convênio">${naTela.map((c) => {
         const n = cheias.filter((l) => l.convenioId === c.id).reduce((s, l) => s + l.qtd, 0);
-        return html`<button type="button" key=${c.id} aria-pressed=${String(c.id === convenio.id)} onClick=${() => { setConvenioId(c.id); setOrdemDoConvenio(convenios.indexOf(c)); setTodos(false); }}>${c.nome}${n > 0 && html`<b>${n}</b>`}</button>`;
+        return html`<button type="button" key=${c.id} aria-pressed=${String(c.id === convenio.id)} onClick=${() => abrirConvenio(c)}>${c.nome}${n > 0 && html`<b>${n}</b>`}</button>`;
       })}${naTela.length < convenios.length && html`<button type="button" class="ver-todos" onClick=${() => setMaisConvenios(true)}>Ver os ${convenios.length}</button>`}<${Bolao} /></div>
 
-      <h2 class="passo"><b>3</b>Quantos você fez</h2>
+      <h2 class="passo" id="quantos"><b>3</b>Quantos você fez</h2>
       ${repetiveis.length > 0 && !qtd ? html`<button type="button" class="repetir" onClick=${repetir}><${Icone} nome="arrow-counter-clockwise" tam=${18} />Foi igual ao dia ${dataCurta(anterior.dia)}</button>`
         : html`<p class="repetir">Fez muitos? Toque no número e digite.</p>` /* ocupa o mesmo lugar do botão: a lista não pode andar debaixo do dedo */}
 
@@ -197,9 +222,10 @@ function Formulario() {
         const linha = r.linhas[chaveLinha(convenio.id, p.id)] ?? { qtd: 0 };
         const valor = valorDe(convenio.id, p.id);
         const pedeValor = linha.qtd > 0 && (linha.definir || valor == null || d.usuario.campos.valor);
-        return html`<li key=${convenio.id + p.id} class=${linha.qtd ? 'tem' : ''}>
+        return html`<li key=${convenio.id + p.id} data-id=${p.id} class=${linha.qtd ? 'tem' : ''}>
           <div class="linha-nome"><strong>${p.nome}</strong><small>${valor == null ? `Ainda sem valor` : `${real(valor)} cada`}</small></div>
           <${Contador} rotulo=${p.nome} valor=${linha.qtd} aoMudar=${(n, botao) => { mexer(convenio.id, p.id, { qtd: n }); if (botao && valor) jogarMoeda(botao, canhoto.current.querySelector('strong')); }} />
+          ${linha.qtd > 0 && p.tipo === 'plantao' && casa && casa !== convenio && !usos.has(p.id) && !combinado(p) && html`<div class="linha-extra"><span>Quem paga este plantão é o próprio lugar?</span><${Botao} estilo="secundario" onClick=${() => passarParaCasa(p)}>Sim, é o lugar que paga<//></div>`}
           ${pedeValor && html`<div class="linha-extra"><span>Quanto você recebe por cada</span><${CampoDinheiro} rotulo=${`Valor de ${p.nome}`} valor=${valor} aoMudar=${(v) => mexer(convenio.id, p.id, { valor: v, definir: linha.definir || valorCombinado(d.valores, { unidadeId: unidade.id, localId: local.id, convenioId: convenio.id, procedimentoId: p.id }) == null })} />
             ${linha.definir && html`<small>Fica guardado como valor combinado com ${unidade.nome}.</small>`}</div>`}
           ${linha.qtd > 0 && d.usuario.campos.referencia && html`<div class="linha-extra cheia"><input maxlength="500" aria-label=${`Guias de ${p.nome}`} placeholder="Guias ou iniciais" value=${linha.referencia ?? ''} onInput=${(e) => mexer(convenio.id, p.id, { referencia: e.target.value })} /></div>`}
@@ -214,7 +240,7 @@ function Formulario() {
     </div>
 
     <div class=${`canhoto ${qtd ? 'tem' : ''}`} aria-live="polite" ref=${canhoto}>
-      <div><strong><${Valor} key=${folha} centavos=${total} /></strong><small>${qtd ? `${contar(qtd, 'atendimento', 'atendimentos')} em ${contar(planos, 'convênio', 'convênios')}` : 'Toque no + para contar'}</small></div>
+      <div><strong><${Valor} key=${folha} centavos=${total} /></strong><small>${qtd ? `${contar(qtd, 'atendimento', 'atendimentos')} em ${contar(planos, 'convênio', 'convênios')}` : 'Role e diga quantos você fez'}</small></div>
       <${Botao} onClick=${salvar} disabled=${!qtd || salvando}>${salvando ? 'Anotando' : 'Anotar'}<//>
     </div>
     </div><${DoDia} d=${d} data=${r.data} /></div>

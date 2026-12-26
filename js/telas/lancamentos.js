@@ -1,9 +1,7 @@
 import { useState } from '../../vendor/hooks.js';
 import { baixar, Botao, BotaoIcone, Cabeca, Campo, CampoDinheiro, confirmar, ErroForm, html, ir, Janela, Seletor, usarFormulario, Vazio } from '../ui.js';
-import { competenciaDe, contar, dataCurta, dataLonga, dinheiroParaCampo, gerarCSV, mesLongo, real, TIPOS, valorCombinado } from '../dominio.js';
+import { COLUNAS_ANOTACOES, competenciaDe, contar, dataCurta, dataLonga, gerarCSV, linhaDaAnotacao, mesLongo, real, TIPOS, TURNOS, valorCombinado } from '../dominio.js';
 import { avisar, gravar, tentar, usarDados } from '../loja.js';
-
-export const TURNOS = { manha: 'Manhã', tarde: 'Tarde', noite: 'Noite' };
 
 export async function apagarAnotacao(d, l) {
   if (await confirmar({ titulo: 'Apagar esta anotação?', acao: 'Apagar', perigo: true, texto: `${d.nomes.procedimento(l.procedimentoId)}: ${l.qtd}, ${d.nomes.convenio(l.convenioId)}, dia ${dataLonga(l.data)}. O valor sai dos seus totais e não dá para recuperar.` })) {
@@ -23,11 +21,7 @@ export function Lancamentos() {
   const qtd = lista.reduce((s, l) => s + l.qtd, 0);
   const mudar = (x) => { setF({ ...f, ...x }); setQuantos(80); };
 
-  function exportar() {
-    baixar('lancamentos.csv', gerarCSV(['Data', 'Unidade', 'Local', 'Convênio', 'Procedimento', 'Tipo', 'Quantidade', 'Valor unitário (R$)', 'Total (R$)', 'Turno', 'Guias', 'Observação'],
-      lista.map((l) => [dataLonga(l.data), d.nomes.unidade(l.unidadeId), d.nomes.local(l.localId), d.nomes.convenio(l.convenioId), d.nomes.procedimento(l.procedimentoId), TIPOS[d.mapas.procedimentos.get(l.procedimentoId)?.tipo]?.nome,
-        l.qtd, dinheiroParaCampo(l.valorUnit), dinheiroParaCampo(l.qtd * l.valorUnit), TURNOS[l.turno] ?? '', l.referencia, l.observacao])));
-  }
+  const exportar = () => baixar('anotacoes.csv', gerarCSV(COLUNAS_ANOTACOES, lista.map((l) => linhaDaAnotacao(l, d.nomes, d.mapas.procedimentos))));
 
   return html`<div>
     <${Cabeca} titulo="Tudo que anotei" texto=${`${contar(qtd, 'atendimento', 'atendimentos')} somando ${real(total)}.`}>

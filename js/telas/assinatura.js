@@ -5,7 +5,7 @@ import { Cartela } from '../desenhos.js';
 import { cancelar, condicoes, diasDaCartela, mesmoDia, prever, sobrou, verAssinatura } from '../assinatura.js';
 import { DIAS_DE_TESTE, DIAS_PARA_DESISTIR, MEIOS, MESES_ENTRE_DEVOLUCOES, MESES_POR_INDICACAO, plano, planoCom, PLANOS } from '../planos.js';
 import { contar, dataLonga, diaPorExtenso, diasEntre, real, realEnxuto, somarDias, somarPartes } from '../dominio.js';
-import { avisar, gravar, tentar, usarDados, usarSobre } from '../loja.js';
+import { avisar, gravar, memoria, tentar, usarDados, usarSobre } from '../loja.js';
 import { calmo, festejar, usarLado } from '../movimento.js';
 import { TESTE } from '../servidor.js';
 
@@ -78,7 +78,7 @@ export function Assinatura() {
         ${meu && !trocando ? html`<section class="folha bloco plano-meu"><h2>Seu plano</h2><p class="preco"><strong>${plano(v.plano).nome}</strong> ${v.proximo && `Depois, ${meu.nome}, `}${real(v.proxima.valor)} por mês</p>
             <p class="calmo"><${Icone} nome=${ICONE_MEIO[a.meio]} />${MEIOS[a.meio].nome}. ${MEIOS[a.meio].ajuda}</p>
             <div class="pe-form"><${Botao} estilo="secundario" onClick=${() => setTrocando(true)}>Trocar de plano ou de pagamento<//><${Botao} estilo="fantasma" icone="download-simple" onClick=${() => guardarResumo(d, sobre)}>Baixar o resumo<//></div></section>`
-          : html`<${Planos} d=${d} inicial=${pedido ?? meu?.id ?? v.plano ?? 'completo'} aoEscolher=${setAssinando} />`}
+          : html`<${Planos} d=${d} inicial=${pedido ?? meu?.id ?? v.plano ?? plano(memoria.ler('mc.plano', ''))?.id ?? 'completo'} aoEscolher=${setAssinando} />`}
         ${a.cobranca !== 'desligada' && html`<${Indique} d=${d} />`}
         ${meu && html`<${Botao} estilo="fantasma" class="largo" onClick=${() => setSaindo(true)}>Cancelar assinatura<//>`}
       </div>

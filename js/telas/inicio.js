@@ -3,8 +3,9 @@ import { useState } from '../../vendor/hooks.js';
 import { Botao, html, Icone, ir, Seletor, Valor } from '../ui.js';
 import { Ajudante, Desenho, Frasco } from '../desenhos.js';
 import { DIAS_DE_AVISO, MEIOS } from '../planos.js';
-import { agrupar, chaveDoDeposito, competenciaDe, contar, dataCurta, diasEntre, faltaChegar, mesesAte, ORDEM_PARTES, PARTES, real, realCurto, somarComAbertos } from '../dominio.js';
+import { agrupar, chaveDoDeposito, competenciaDe, contar, dataCurta, diasEntre, doLugar, faltaChegar, mesesAte, ORDEM_PARTES, PARTES, real, realCurto, somarComAbertos } from '../dominio.js';
 import { definir, usarDados, usarLoja } from '../loja.js';
+import { PAGO_PELA_UNIDADE, PARTICULAR } from '../regras.js';
 import { situacao } from './assinatura.js';
 
 const PERIODOS = [[1, 'Este mês'], [3, '3 meses'], [6, '6 meses'], [12, '12 meses']];
@@ -28,7 +29,7 @@ export function Inicio() {
   const camadas = ORDEM_PARTES.filter((p) => s[p] > 0).reverse(); // mesma ordem do frasco, de cima para baixo
   const letras = Math.max(...camadas.map((p) => realCurto(s[p]).length));
   const conferir = new Set(d.repassesCalculados.filter((r) => r.situacao === 'atrasado' && !r.cobrado).map(chaveDoDeposito)).size;
-  const cobrar = d.repassesCalculados.filter((r) => r.situacao === 'faltando' && !r.cobrado).length;
+  const cobrar = d.pagamentos.filter((r) => r.situacao === 'faltando' && !r.cobrado).length;
   const anotouHoje = d.lancamentos.filter((l) => l.data === d.hoje).reduce((t, l) => t + l.qtd, 0);
 
   return html`<div class="inicio">
@@ -76,20 +77,28 @@ function daAssinatura(d) {
     : recado(`A assinatura vence ${quando}`, `São ${real(v.aberto.valor)}, no ${MEIOS[v.aberto.meio].curto}.`);
 }
 
+const ATRASOU = 100; // o que veio a menos tem prazo para cobrar e vem antes
 function NaoDeixePassar({ d }) {
   const itens = [daAssinatura(d)].filter(Boolean);
-  for (const g of agrupar(d.repassesCalculados.filter((r) => r.situacao === 'faltando' && !r.cobrado), (r) => r.unidadeId)) {
+  for (const g of agrupar(d.pagamentos.filter((r) => r.situacao === 'faltando' && !r.cobrado), (r) => r.unidadeId)) {
     const limites = g.lista.map((r) => r.limiteContestacao).filter((x) => x && x >= d.hoje).sort();
-    const dias = limites.length ? diasEntre(d.hoje, limites[0]) : null;
-    itens.push({ parte: 'faltando', ordem: dias ?? 99, titulo: `${d.nomes.unidade(g.chave)} pagou ${real(g.faltando)} a menos`, texto: dias == null ? 'Você ainda não cobrou.' : dias === 0 ? 'Hoje é o último dia para cobrar.' : `Você tem ${contar(dias, 'dia', 'dias')} para cobrar.`, rota: 'faltando', acao: 'Cobrar' });
+    const dias = limites.length ? diasEntre(d.hoje, limites[0]) : null, ja = g.lista.reduce((s, r) => s + r.jaCobrei, 0);
+    const prazo = dias == null ? '' : dias === 0 ? 'Hoje é o último dia para cobrar.' : `Você tem ${contar(dias, 'dia', 'dias')} para cobrar.`;
+    itens.push({ parte: 'faltando', ordem: Math.min(dias ?? ATRASOU, ATRASOU - 1), valor: g.faltando, titulo: `${d.nomes.unidade(g.chave)} pagou ${real(g.faltando)} a menos`, texto: ja ? `Você só cobrou ${real(ja)} até agora. ${prazo}`.trim() : prazo || 'Você ainda não cobrou.', rota: 'faltando', acao: 'Cobrar' });
   }
   for (const g of agrupar(d.repassesCalculados.filter((r) => r.situacao === 'atrasado' && !r.cobrado), (r) => r.unidadeId)) {
     const era = g.lista.map((r) => r.vencimento).sort()[0];
-    itens.push({ parte: 'atrasado', ordem: 100, titulo: `${real(g.atrasado)} de ${d.nomes.unidade(g.chave)} já deveriam ter caído`, texto: `O prazo mais antigo era ${dataCurta(era)}. Caiu na sua conta?`, rota: `repasses?unidade=${g.chave}`, acao: 'Conferir' });
+    itens.push({ parte: 'atrasado', ordem: ATRASOU, valor: g.atrasado, titulo: `${real(g.atrasado)} ${doLugar(d.nomes.unidade(g.chave))} já deveriam ter caído`, texto: `O prazo mais antigo era ${dataCurta(era)}. Caiu na sua conta?`, rota: `repasses?unidade=${g.chave}`, acao: 'Conferir' });
   }
+  const cobrei = d.pagamentos.filter((r) => r.cobrado).reduce((s, r) => s + r.jaCobrei, 0); // os mesmos da aba Já cobrei
+  if (cobrei) itens.push({ parte: 'aReceber', ordem: 200, titulo: `Você já cobrou ${real(cobrei)}, e ainda não caiu`, texto: 'Quando pagarem, é só me contar.', rota: 'faltando?aba=cobrados', acao: 'Acompanhar' });
   if (!itens.length) return html`<p class="calmo tudo-em-dia"><${Icone} nome="check-circle" />Tudo em dia. Nada atrasado e nada para cobrar.</p>`;
+  // Cabem três. Com a mesma pressa, o maior valor vem antes, e o que atrasou não some atrás de três lugares que pagaram a menos.
+  itens.sort((a, b) => a.ordem - b.ordem || b.valor - a.valor);
+  const atraso = itens.findIndex((i) => i.ordem === ATRASOU);
+  if (atraso > 2) itens.splice(2, 0, ...itens.splice(atraso, 1));
   return html`<section class="fazer" aria-labelledby="nao-deixe"><h2 id="nao-deixe">Não deixe passar</h2>
-    <ul>${itens.sort((a, b) => a.ordem - b.ordem).slice(0, 3).map((i) => html`<li key=${i.titulo}><${Tarefa} ...${i} /></li>`)}</ul></section>`;
+    <ul>${itens.slice(0, 3).map((i) => html`<li key=${i.titulo}><${Tarefa} ...${i} /></li>`)}</ul></section>`;
 }
 const Tarefa = ({ parte, rota, titulo, texto, acao }) => html`<a href=${`#/${rota}`} class=${`tarefa p-${parte}`}>
   <${Icone} nome=${parte === 'faltando' ? 'warning-circle' : 'clock'} tam=${28} /><span><strong>${titulo}</strong><small>${texto}</small></span><b>${acao}</b></a>`;
@@ -98,12 +107,12 @@ const Tarefa = ({ parte, rota, titulo, texto, acao }) => html`<a href=${`#/${rot
 
 function PrimeirosPassos({ d }) {
   const passos = [
-    [d.convenios.some((c) => c.ativo && c.id !== 'cat-particular'), 'Ligue os convênios que você atende', 'A lista já vem pronta. Falta algum? Você cadastra na hora.', 'convenios', 'Escolher convênios'],
+    [d.convenios.some((c) => c.ativo && ![PARTICULAR, PAGO_PELA_UNIDADE].includes(c.id)), 'Ligue os convênios que você atende', 'A lista já vem pronta. Só faz particular ou plantão? Pode pular.', 'convenios', 'Escolher convênios'],
     [d.unidades.length > 0, 'Cadastre onde você atende', 'Hospital, clínica ou consultório, com as cidades de cada um.', 'unidades?nova=1', 'Cadastrar unidade'],
     [d.valores.length > 0, 'Diga quanto recebe por atendimento', 'Pode pular: eu pergunto o valor quando você anotar.', 'convenios', 'Informar valores'],
     [false, 'Anote o primeiro dia de atendimento', 'Leva menos de um minuto.', 'lancar', 'Anotar'],
   ];
-  const vez = passos.findIndex(([feito], i) => !feito && (i !== 2 || d.unidades.length === 0)), assinatura = daAssinatura(d);
+  const vez = passos.findIndex(([feito], i) => !feito && ([1, 3].includes(i) || !d.unidades.length)), assinatura = daAssinatura(d); // os outros dois ele pode pular
   return html`<div class="comeco">
     <div class="comeco-ola"><${Ajudante} altura=${104} cheio=${0.12 + passos.filter(([feito]) => feito).length * 0.22} /><div><h1>${saudacao()}, ${chamar(d.usuario.nome)}</h1><p>Faltam poucos passos para começar. Vou com você.</p></div></div>
     ${assinatura && html`<div class="fazer"><${Tarefa} ...${assinatura} /></div>`}

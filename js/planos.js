@@ -12,11 +12,11 @@ const TUDO = ['assistente', 'prazos', 'graficos'];
 export const PLANOS = [
   {
     id: 'essencial', nome: 'Essencial', centavos: 49000, unidades: 2, recursos: [], para: 'Para quem atende em até 2 lugares.',
-    itens: ['Até 2 hospitais, clínicas ou consultórios', 'Convênios e procedimentos sem limite', 'Conferência do pagamento, pelo total ou item por item', 'Mensagem de cobrança pronta para enviar', 'Planilha para o contador'],
+    itens: ['Até 2 hospitais, clínicas ou consultórios', 'Todos os seus convênios e procedimentos', 'Conferência do pagamento, pelo total ou item por item', 'Mensagem de cobrança pronta para enviar', 'Planilha para o contador'],
   },
   {
     id: 'completo', nome: 'Completo', centavos: 90000, unidades: null, recursos: TUDO, melhor: true, para: 'Para quem atende em vários lugares.',
-    itens: ['Lugares sem limite, em qualquer estado', 'Tudo do Essencial', 'Assistente: escreva ou fale e ele anota', 'Dias que faltam para contestar cada pagamento', 'Gráficos por lugar, convênio e estado'],
+    itens: ['Todos os lugares em que você atende, em qualquer estado', 'Tudo do Essencial', 'Assistente: escreva ou fale e ele anota', 'Dias que faltam para contestar cada pagamento', 'Gráficos por lugar, convênio e estado'],
     emBreve: ['Lembretes e anotação pelo WhatsApp', 'Leitura da foto da sua agenda'],
   },
   {

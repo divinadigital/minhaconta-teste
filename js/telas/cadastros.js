@@ -241,7 +241,7 @@ function DetalheUnidade({ u, d }) {
         avisar('Unidade atualizada.');
       })}>
         <${CamposUnidade} form=${form} />
-        <${Campo} rotulo="Dias para contestar" ajuda=${`Está no contrato. ${d.acesso.tem('prazos') ? 'O app' : `No plano ${planoCom('prazos').nome}, o app`} mostra quantos dias faltam.`}><input inputmode="numeric" pattern="[0-9]{0,3}" placeholder="Não sei" ...${form.campo('prazoContestacaoDias')} /><//>
+        <${Campo} rotulo="Dias para contestar" ajuda=${`Está no contrato. ${d.acesso.tem('prazos') ? 'O app' : `No plano ${planoCom('prazos').nome}, o app`} conta dias corridos desde o dia em que o dinheiro caiu. Se o seu contrato conta de outro dia, ponha um número menor.`}><input inputmode="numeric" pattern="[0-9]{0,3}" placeholder="Não sei" ...${form.campo('prazoContestacaoDias')} /><//>
         <${Campo} rotulo="Contato"><input maxlength="120" placeholder="Nome ou setor" ...${form.campo('contatoNome')} /><//>
         <${Campo} rotulo="E-mail do contato"><input type="email" maxlength="200" ...${form.campo('contatoEmail')} /><//>
         <${Campo} rotulo="WhatsApp do contato"><input type="tel" maxlength="30" placeholder="(19) 90000-0000" ...${form.campo('contatoWhatsapp')} /><//>

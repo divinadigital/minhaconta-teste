@@ -1,6 +1,6 @@
 // Lembretes: decide o que vale avisar hoje e escreve o texto. No máximo uma mensagem por dia.
 // O servidor usa para enviar pelo WhatsApp; o app usa para mostrar como o aviso chega.
-import { agrupar, competenciaDe, contar, dataCurta, diasEntre, filtrar, mesLongo, montarRepasses, real, somarDias, somarMeses, somarPartes } from './dominio.js';
+import { agrupar, competenciaDe, contar, dataCurta, diasEntre, doLugar, filtrar, mesLongo, montarRepasses, real, somarDias, somarMeses, somarPartes } from './dominio.js';
 
 export const TIPOS_LEMBRETE = [
   ['prazo', 'Prazo para cobrar', 'Quando faltam 5 dias e quando falta 1 dia.'],
@@ -38,7 +38,7 @@ export function avisosDoDia({ dados, hoje, enviados = new Set() }) {
     for (const g of agrupar(repasses.filter((r) => r.situacao === 'atrasado'), (r) => r.unidadeId)) {
       const ultimo = g.lista.map((r) => r.vencimento).sort().at(-1);
       const passou = diasEntre(ultimo, hoje), valor = real(g.atrasado);
-      avisos.push({ tipo: 'pagamento', chave: `pagamento|${g.chave}|${ultimo}|${passou >= 10 ? 10 : 1}`, ordem: 10 + passou / 1000, unidadeId: g.chave, texto: `${valor} de ${nome(g.chave)} deveriam ter caído até ${dataCurta(ultimo)}. Caiu na sua conta?`, modelo: ['mc_pagamento', [valor, nome(g.chave), dataCurta(ultimo)]] });
+      avisos.push({ tipo: 'pagamento', chave: `pagamento|${g.chave}|${ultimo}|${passou >= 10 ? 10 : 1}`, ordem: 10 + passou / 1000, unidadeId: g.chave, texto: `${valor} ${doLugar(nome(g.chave))} deveriam ter caído até ${dataCurta(ultimo)}. Caiu na sua conta?`, modelo: ['mc_pagamento', [valor, nome(g.chave), dataCurta(ultimo)]] });
     }
   }
   if (quero.resumo && Number(hoje.slice(8)) <= 5) { // no dia 1º pode não caber, se houver muitos atrasos

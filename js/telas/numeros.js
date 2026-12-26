@@ -1,8 +1,8 @@
 // Meus números: os gráficos e filtros para quem quer olhar com calma.
-import { useState } from '../../vendor/hooks.js';
+import { useLayoutEffect, useRef, useState } from '../../vendor/hooks.js';
 import { Cabeca, html, Icone, ir, Segmentos, Seletor, usarComputador, Vazio } from '../ui.js';
 import { BarrasTaxa, ColunasMes, ColunasSimples, Legenda, Quadro, Regua, somaPartes } from '../graficos.js';
-import { agrupar, competenciaDe, contar, diasEntre, faltaChegar, filtrar, mesCurto, mesesAte, mesLongo, ORDEM_PARTES, PARTES, partesVazias, porcento, real, realCurto, somarMeses, somarPartes, TIPOS, UFS } from '../dominio.js';
+import { agrupar, caiuJunto, competenciaDe, contar, diasEntre, faltaChegar, filtrar, mesCurto, mesesAte, mesLongo, ORDEM_PARTES, PARTES, partesVazias, porcento, porDeposito, real, realCurto, somarMeses, somarPartes, TIPOS, UFS } from '../dominio.js';
 import { definir, usarDados, usarLoja } from '../loja.js';
 import { NoPlano } from './assinatura.js';
 import { rotaDaParte } from './inicio.js';
@@ -12,6 +12,13 @@ const PERIODOS = [[1, 'Este mês'], [3, '3 meses'], [6, '6 meses'], [12, '12 mes
 export function Numeros() {
   const d = usarDados(), loja = usarLoja(), completo = d.acesso.tem('graficos');
   const filtros = completo ? loja.filtros : { ...loja.filtros, unidadeId: '', convenioId: '', uf: '' };
+  // Escolher um mês encurta o que está acima do gráfico. A tela anda junto, para ele ficar onde a pessoa tocou.
+  const painel = useRef(), altura = useRef(null);
+  useLayoutEffect(() => {
+    if (altura.current == null) return;
+    scrollBy({ top: painel.current.getBoundingClientRect().top - altura.current, behavior: 'instant' });
+    altura.current = null;
+  }, [filtros.mes]);
   if (!d.lancamentos.length) return html`<${Cabeca} titulo="Meus números" /><${Vazio} arte="calculadora" titulo="Ainda não há números" acao=${html`<a class="botao principal" href="#/lancar"><span>Anotar atendimentos</span></a>`}>Os gráficos aparecem depois que você anota os primeiros atendimentos.<//>`;
 
   const filtrarPor = (x) => definir({ filtros: { ...filtros, ...x } });
@@ -48,15 +55,15 @@ export function Numeros() {
       <${Proximos} lista=${lista} d=${d} />
     </div>
 
-    <div class="folha recorte painel">
-      <${MesAMes} meses=${meses} lista=${semMes} escolhido=${filtros.mes} aoEscolher=${(m) => filtrarPor({ mes: filtros.mes === m ? null : m })} />
+    <div class="folha recorte painel" ref=${painel}>
+      <${MesAMes} meses=${meses} lista=${semMes} escolhido=${filtros.mes} aoEscolher=${(m) => { altura.current = painel.current.getBoundingClientRect().top; filtrarPor({ mes: filtros.mes === m ? null : m }); }} />
       ${completo && html`<div class="par">
         <${Comparar} lista=${lista} d=${d} />
         <${QuemPagaMenos} lista=${lista} d=${d} />
       </div>`}
       <${Producao} d=${d} meses=${meses} filtros=${filtros} />
     </div>
-    ${!completo && html`<${NoPlano} recurso="graficos" arte="calculadora" titulo="Veja quem paga menos e quem demora mais">No Completo, os gráficos comparam cada lugar, convênio e estado, e você filtra o que quiser.<//>`}
+    ${!completo && html`<${NoPlano} recurso="graficos" arte="calculadora" titulo="Veja quem paga menos e o que está atrasado">No Completo, os gráficos comparam cada lugar, convênio e estado, e você filtra o que quiser.<//>`}
   </div>`;
 }
 
@@ -74,7 +81,7 @@ function MesAMes({ meses, lista, escolhido, aoEscolher }) {
 }
 
 export function Proximos({ lista, d }) {
-  const datas = agrupar(lista.filter((r) => r.situacao === 'aReceber'), (r) => `${r.vencimento}|${r.unidadeId}`).sort((a, b) => a.chave.localeCompare(b.chave)).slice(0, 6);
+  const datas = agrupar(lista.filter((r) => r.partes.aReceber > 0), (r) => `${r.vencimento}|${r.unidadeId}`).sort((a, b) => a.chave.localeCompare(b.chave)).slice(0, 6);
   return html`<section class="quadro-g"><header><div><h2>Próximos pagamentos</h2><p>Pelo prazo que você cadastrou em cada unidade.</p></div></header>
     ${datas.length ? html`<ol class="agenda">${datas.map((g) => {
       const [dia, unidade] = g.chave.split('|');
@@ -109,13 +116,14 @@ function Comparar({ lista, d }) {
 }
 
 function QuemPagaMenos({ lista, d }) {
-  const linhas = agrupar(lista.filter((r) => r.registro?.recebidoEm), (r) => r.convenioId)
+  const linhas = agrupar(lista.filter((r) => r.registro?.recebidoEm && !caiuJunto(r)), (r) => r.convenioId)
     .map((g) => ({ chave: g.chave, nome: d.nomes.convenio(g.chave), taxa: g.conferido ? g.faltouNoInicio / g.conferido : 0, faltou: g.faltouNoInicio, base: g.conferido, recuperado: g.recuperado }))
     .filter((l) => l.faltou > 0).sort((a, b) => b.taxa - a.taxa).slice(0, 6);
-  const recuperado = linhas.reduce((s, l) => s + l.recuperado, 0);
+  const { recuperado } = somarPartes(lista), juntos = porDeposito(lista.filter(caiuJunto)).length; // sem o valor de cada convênio, não dá para dizer quem pagou menos
   return html`<${Quadro} titulo="Quem mais paga a menos" texto="Parte do valor conferido que veio faltando, antes de você cobrar."
     tabela=${linhas.length ? { cabeca: ['Convênio', 'Veio faltando', 'De', 'Taxa'], linhas: linhas.map((l) => [l.nome, real(l.faltou), real(l.base), porcento(l.taxa)]) } : null}>
-    ${linhas.length ? html`<${BarrasTaxa} linhas=${linhas} />` : html`<p class="calmo"><${Icone} nome="check-circle" />Nenhum pagamento conferido veio menor.</p>`}
+    ${linhas.length ? html`<${BarrasTaxa} linhas=${linhas} />` : !juntos && html`<p class="calmo"><${Icone} nome="check-circle" />Nenhum pagamento conferido veio menor.</p>`}
+    ${juntos > 0 && html`<p class="dica-texto">${juntos === 1 ? 'Um depósito de vários convênios ficou' : `${juntos} depósitos de vários convênios ficaram`} de fora. Informe quanto foi de cada um em <a href="#/repasses?aba=conferidos">Já conferi</a>.</p>`}
     ${recuperado > 0 && html`<p class="nota-boa"><${Icone} nome="hand-coins" /><span>Cobrando, você recuperou <strong>${real(recuperado)}</strong> nesse período.</span></p>`}
   <//>`;
 }

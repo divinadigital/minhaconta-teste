@@ -1,11 +1,11 @@
 import { useMemo, useRef, useState } from '../../vendor/hooks.js';
 import { Acomodar, Botao, Cabeca, Campo, CampoDinheiro, ErroForm, html, Icone, Janela, novoId, Segmentos, trocarRota, usarFormulario, usarRota, Valor, Vazio } from '../ui.js';
 import { festejar, usarLado } from '../movimento.js';
-import { agrupar, contar, dataLonga, diasEntre, mesLongo, numeroWhatsapp, partesVazias, real, somarPartes, textoCobranca } from '../dominio.js';
+import { agrupar, chavesPara, contar, dataCurta, dataLonga, diasEntre, juntar, mesLongo, numeroWhatsapp, partesVazias, real, somarPartes, textoCobranca } from '../dominio.js';
 import { Frasco } from '../desenhos.js';
 import { avisar, gravar, tentar, usarDados } from '../loja.js';
 
-const chaveDe = (r) => ({ unidadeId: r.unidadeId, localId: r.localId, convenioId: r.convenioId, competencia: r.competencia });
+const nomesDe = (r, d) => juntar(r.juntos.map((x) => d.nomes.convenio(x.convenioId)));
 
 export function Faltando() {
   const d = usarDados();
@@ -15,14 +15,15 @@ export function Faltando() {
   const [cobrando, setCobrando] = useState(null);
   const [recuperando, setRecuperando] = useState(null);
   const s = somarPartes(d.repassesCalculados);
-  const abertos = d.repassesCalculados.filter((r) => r.partes.faltando > 0 || r.situacao === 'atrasado');
+  const abertos = d.pagamentos.filter((r) => r.partes.faltando > 0 || r.situacao === 'atrasado');
   const listas = {
     cobrar: abertos.filter((r) => !r.cobrado && r.situacao === 'faltando'), // o que atrasou se resolve em Recebi
     cobrados: abertos.filter((r) => r.cobrado),
-    fechados: d.repassesCalculados.filter((r) => r.recuperado > 0 && r.partes.faltando === 0 || r.partes.perdido > 0),
+    fechados: d.pagamentos.filter((r) => r.recuperado > 0 && r.partes.faltando === 0 || r.partes.perdido > 0),
   };
-  const lista = listas[aba];
-  const valor = (r) => (aba === 'fechados' ? r.partes.perdido || r.recuperado : r.partes.faltando + r.partes.atrasado);
+  const lista = listas[aba], fechado = aba === 'fechados';
+  const valor = (r) => (fechado ? r.partes.perdido || r.recuperado : r.partes.faltando + r.partes.atrasado);
+  const como = (r) => (fechado ? (r.partes.perdido ? 'perdido' : 'recebido') : r.situacao); // o mesmo pagamento pode ter uma parte resolvida e outra em aberto
 
   const letras = Math.max(...[s.atrasado, s.recuperado, s.perdido].map((v) => real(v).length));
 
@@ -31,7 +32,7 @@ export function Faltando() {
     <div class="placar">
       <${Frasco} altura=${128} partes=${{ ...partesVazias(), recebido: s.recuperado, atrasado: s.atrasado, faltando: s.faltando, perdido: s.perdido }} humor=${s.faltando + s.atrasado > 0 ? 'preocupado' : 'feliz'} lembrar=${`${d.usuario.id} faltou`} />
       <dl><div><dt>Veio a menos</dt><dd><${Valor} centavos=${s.faltando} lembrar=${`${d.usuario.id} a menos`} /></dd></div>
-        ${s.atrasado > 0 && html`<div><dt>Atrasou</dt><dd><${Valor} centavos=${s.atrasado} letras=${letras} /></dd></div>`}
+        ${s.atrasado > 0 && html`<div><dt>Atrasou, <a href="#/repasses">veja em Recebi</a></dt><dd><${Valor} centavos=${s.atrasado} letras=${letras} /></dd></div>`}
         <div><dt>Você já recuperou</dt><dd><${Valor} centavos=${s.recuperado} letras=${letras} lembrar=${`${d.usuario.id} recuperado`} /></dd></div>
         ${s.perdido > 0 && html`<div><dt>Desistiu de cobrar</dt><dd><${Valor} centavos=${s.perdido} letras=${letras} /></dd></div>`}</dl>
     </div>
@@ -43,31 +44,34 @@ export function Faltando() {
     <${Acomodar} tag="div" class="cobrancas">${agrupar(lista, (r) => r.unidadeId).map((g) => html`<section class="folha grupo" key=${g.chave}>
       <div class="grupo-topo"><div><h3>${d.nomes.unidade(g.chave)}</h3><small>${contar(g.lista.length, 'pagamento', 'pagamentos')}</small></div><strong>${real(g.lista.reduce((t, r) => t + valor(r), 0))}</strong></div>
       <${Acomodar} class="faltas">${g.lista.sort((a, b) => a.competencia.localeCompare(b.competencia)).map((r) => html`<li key=${r.chave}>
-        <a href=${`#/conferir/${r.chave}`}><strong>${d.nomes.convenio(r.convenioId)}</strong><small>${mesLongo(r.competencia)}, ${d.nomes.local(r.localId)}</small>
-          <small class=${`motivo p-${r.situacao}`}><${Icone} nome=${r.situacao === 'atrasado' ? 'warning' : r.situacao === 'recebido' ? 'check-circle' : 'warning-circle'} tam=${14} />${explicar(r, d)}</small></a>
+        <a href=${`#/conferir/${r.chave}`}><strong>${nomesDe(r, d)}</strong><small>${mesLongo(r.competencia)}, ${d.nomes.local(r.localId)}</small>
+          <small class=${`motivo p-${como(r)}`}><${Icone} nome=${{ atrasado: 'warning', recebido: 'check-circle' }[como(r)] ?? 'warning-circle'} tam=${14} />${explicar(r, d, como(r))}</small></a>
         <b>${real(valor(r))}</b>
         ${aba === 'cobrados' && r.partes.faltando > 0 && html`<button type="button" class="ligacao" onClick=${() => setRecuperando(r)}>Já me pagaram</button>`}
       </li>`)}<//>
-      ${aba !== 'fechados' && html`<div class="grupo-acao"><${Botao} estilo=${aba === 'cobrar' ? 'principal' : 'secundario'} icone="clipboard-text" onClick=${() => setCobrando(g.lista)}>${aba === 'cobrar' ? 'Escrever a cobrança' : 'Cobrar de novo'}<//></div>`}
+      ${aba !== 'fechados' && html`<div class="grupo-acao"><${Botao} estilo=${aba === 'cobrar' ? 'principal' : 'secundario'} icone="clipboard-text" onClick=${() => setCobrando(g.lista.flatMap((r) => r.juntos))}>${aba === 'cobrar' ? 'Escrever a cobrança' : 'Cobrar de novo'}<//></div>`}
     </section>`)}<//></div>
     ${cobrando && html`<${Cobranca} repasses=${cobrando} aoFechar=${() => setCobrando(null)} />`}
     ${recuperando && html`<${Recuperar} r=${recuperando} aoFechar=${() => setRecuperando(null)} />`}
   </div>`;
 }
 
-function explicar(r, d) {
-  if (r.situacao === 'atrasado') return `Era para ${dataLonga(r.vencimento)}`;
-  if (r.situacao === 'recebido') return 'Recuperado por completo';
-  if (r.situacao === 'perdido') return r.recuperado ? `Você desistiu de cobrar. Antes, recuperou ${real(r.recuperado)}` : 'Você desistiu de cobrar';
+function explicar(r, d, como) {
+  if (como === 'atrasado') return `Era para ${dataLonga(r.vencimento)}`;
+  if (como === 'recebido') return 'Recuperado por completo';
+  if (como === 'perdido') return r.recuperado ? `Você desistiu de cobrar. Antes, recuperou ${real(r.recuperado)}` : 'Você desistiu de cobrar';
   if (r.cobrado) { const n = diasEntre(r.registro.contestadoEm, d.hoje); return n > 0 ? `Cobrado há ${contar(n, 'dia', 'dias')}` : 'Cobrado hoje'; }
+  if (r.jaCobrei) return `Você cobrou ${real(r.jaCobrei)} em ${dataCurta(r.registro.contestadoEm)}. O resto apareceu depois`;
   if (r.limiteContestacao) { const n = diasEntre(d.hoje, r.limiteContestacao); return n < 0 ? 'O prazo para cobrar já passou' : n === 0 ? 'Último dia para cobrar' : `${contar(n, 'dia', 'dias')} para cobrar`; }
   return `Pago a menos em ${dataLonga(r.registro.recebidoEm)}`;
 }
 
 /* ---------- mensagem de cobrança ---------- */
 
+/** Recebe um repasse por convênio. De um depósito junto, vêm todos: a mensagem fala do depósito inteiro. */
 export function Cobranca({ repasses, aoFechar }) {
   const d = usarDados();
+  const [pedido] = useState(novoId);
   const unidade = d.mapas.unidades.get(repasses[0].unidadeId);
   const sugestao = useMemo(() => textoCobranca({ repasses, nomes: d.nomes, medico: d.usuario.nome }), [repasses]);
   const [texto, setTexto] = useState(sugestao);
@@ -82,7 +86,7 @@ export function Cobranca({ repasses, aoFechar }) {
   async function marcar() {
     setOcupado(true);
     await tentar(async () => {
-      await gravar('POST', 'repasses/acao', { acao: 'cobrar', quando: d.hoje, chaves: repasses.map(chaveDe) });
+      await gravar('POST', 'repasses/acao', { acao: 'cobrar', quando: d.hoje, chaves: chavesPara('cobrar', repasses), pedido }); // só o que a mensagem cobra: a falta que aparecer depois é nova
       avisar('Marcado como cobrado.');
       aoFechar();
     });
@@ -112,12 +116,12 @@ export function Recuperar({ r, aoFechar }) {
     <form ref=${caixa} onSubmit=${form.enviar(async (f) => {
       if (!f.valor) throw new Error('Digite quanto você recebeu.');
       if (f.valor > r.partes.faltando) throw new Error(`Faltam só ${real(r.partes.faltando)} neste repasse.`);
-      await gravar('POST', 'repasses/acao', { acao: 'recuperar', valor: f.valor, quando: f.quando, chaves: [chaveDe(r)], pedido });
+      await gravar('POST', 'repasses/acao', { acao: 'recuperar', quando: f.quando, chaves: chavesPara('recuperar', r.juntos, f.valor), pedido });
       avisar(`${real(f.valor)} recuperados.`);
       festejar(caixa.current?.querySelector('[type=submit]'));
       aoFechar();
     })}>
-      <p>${d.nomes.convenio(r.convenioId)}, ${mesLongo(r.competencia)}. Faltam ${real(r.partes.faltando)}.</p>
+      <p>${nomesDe(r, d)}, ${mesLongo(r.competencia)}. Faltam ${real(r.partes.faltando)}.</p>
       <${Campo} rotulo="Quanto caiu"><${CampoDinheiro} rotulo="Valor recuperado" valor=${form.f.valor} aoMudar=${(v) => form.setF((x) => ({ ...x, valor: v }))} /><//>
       <${Campo} rotulo="Em que dia"><input type="date" max=${d.hoje} ...${form.campo('quando')} required /><//>
       <${ErroForm}>${form.erro}<//>

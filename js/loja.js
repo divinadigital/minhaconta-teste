@@ -1,7 +1,7 @@
 // Estado do app, conversa com o servidor e funcionamento sem internet.
 import { useEffect, useLayoutEffect, useState } from '../vendor/hooks.js';
 import { limites, novaAssinatura, verAssinatura } from './assinatura.js';
-import { hojeISO, montarRepasses } from './dominio.js';
+import { hojeISO, montarRepasses, porDeposito } from './dominio.js';
 import { pedir } from './servidor.js';
 
 const ler = (chave, padrao) => {
@@ -66,9 +66,9 @@ function derivar(dados, fila) {
   };
   const acesso = { ...verAssinatura(dados.assinatura, hoje), ...limites(dados.assinatura, hoje) };
   acesso.tem = (recurso) => acesso.recursos.includes(recurso);
-  let repassesCalculados = montarRepasses(completos, hoje);
+  let repassesCalculados = montarRepasses(completos, hoje).sort((a, b) => nomes.convenio(a.convenioId).localeCompare(nomes.convenio(b.convenioId), 'pt-BR')); // a mesma ordem em toda tela e na mensagem
   if (!acesso.tem('prazos')) repassesCalculados = repassesCalculados.map((r) => ({ ...r, limiteContestacao: null }));
-  const saida = { ...completos, hoje, nomes, mapas: { unidades, convenios, procedimentos, locais }, repassesCalculados, acesso };
+  const saida = { ...completos, hoje, nomes, mapas: { unidades, convenios, procedimentos, locais }, repassesCalculados, pagamentos: porDeposito(repassesCalculados), acesso };
   ultima = { dados, fila, hoje, saida };
   return saida;
 }
@@ -268,7 +268,7 @@ let conta = 0;
 export const contaAberta = () => `${dono()}|${conta}`;
 
 export function esquecer({ vencida = false } = {}) {
-  for (const k of ['mc.dados', 'mc.local', ...(vencida ? [] : ['mc.rascunho'])]) guardar(k, null); // a contagem começada volta para o mesmo médico
+  for (const k of ['mc.dados', 'mc.local', ...(vencida ? [] : ['mc.rascunho', 'mc.plano'])]) guardar(k, null); // a contagem começada e o plano escolhido no site voltam para o mesmo médico
   catalogo = null;
   conta += 1;
   estado.pergunta?.responder(false);
@@ -321,9 +321,13 @@ export function usarSobre() {
 let relogio;
 export function avisar(texto, { erro = false, acao = null } = {}) {
   clearTimeout(relogio);
-  definir({ aviso: { texto, erro, acao, id: Date.now() } });
+  const aviso = { texto, erro, acao, id: Date.now() };
+  definir({ aviso });
   relogio = setTimeout(() => definir({ aviso: null }), acao || erro ? 8000 : 3500);
+  return aviso;
 }
+/** Tira um aviso da tela, se ainda for ele que está lá. */
+export const fecharAviso = (aviso) => { if (aviso && estado.aviso === aviso) definir({ aviso: null }); };
 /** Envolve uma ação: mostra o erro em vez de falhar em silêncio. */
 export async function tentar(fn) {
   try { return await fn(); } catch (e) { avisar(e.message, { erro: true }); return undefined; }

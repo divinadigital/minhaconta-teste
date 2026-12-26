@@ -8,6 +8,25 @@ export class Erro extends Error {
 }
 export const recusar = (msg, status = 400) => { throw new Erro(status, msg); };
 
+/* ---------- quanto cabe em uma conta ---------- */
+
+// Muito acima do que um médico usa: 30 mil anotações são uns 6 anos de quem anota 20 por dia de trabalho.
+// Sem isto, uma conta só enche a memória do servidor e deixa todos os outros médicos sem o app. Para aumentar, mude aqui.
+export const TETOS = {
+  anotacoes: 30000, letras: 2e6, unidades: 200, locais: 600, convenios: 300, procedimentos: 1000, valores: 10000, excecoes: 5000,
+  repasses: 10000, itens: 40000, eventos: 40000, eventosDoRepasse: 300,
+};
+/** A conta de exemplo é aberta sem cadastro nenhum: cabe um décimo. */
+export const TETOS_EXEMPLO = { ...Object.fromEntries(Object.entries(TETOS).map(([k, v]) => [k, v / 10])), eventosDoRepasse: TETOS.eventosDoRepasse };
+const O_QUE = {
+  anotacoes: 'anotações', letras: 'letras em guias e observações', unidades: 'lugares', locais: 'endereços', convenios: 'convênios cadastrados por você', procedimentos: 'procedimentos', valores: 'valores combinados', excecoes: 'regras de convênio nos lugares',
+  repasses: 'pagamentos', itens: 'itens de pagamento', eventos: 'registros nos pagamentos', eventosDoRepasse: 'registros em um pagamento só',
+};
+export function conferirTeto(oQue, quantos, exemplo) {
+  const teto = (exemplo ? TETOS_EXEMPLO : TETOS)[oQue];
+  if (quantos > teto) recusar(exemplo ? 'Esta conta de exemplo está cheia. Crie a sua para continuar.' : `Sua conta chegou a ${teto.toLocaleString('pt-BR')} ${O_QUE[oQue]}, o máximo que cabe. Escreva para o atendimento.`, 409);
+}
+
 const UFS = new Set('AC AL AP AM BA CE DF ES GO MA MT MS MG PA PB PR PE PI RJ RN RS RO RR SC SP SE TO'.split(' '));
 const TIPOS_PROC = new Set(['consulta', 'exame', 'procedimento', 'plantao']);
 const TIPOS_UNIDADE = new Set(['hospital', 'clinica', 'laboratorio', 'consultorio', 'outro']);
@@ -19,6 +38,11 @@ export const PROCEDIMENTOS_INICIAIS = [
   ['Consulta', 'consulta'], ['Retorno', 'consulta'], ['Consulta em pronto-socorro', 'consulta'], ['Visita hospitalar', 'consulta'],
   ['Exame', 'exame'], ['Procedimento ambulatorial', 'procedimento'], ['Plantão 12 horas', 'plantao'],
 ];
+
+/** Não são operadoras: já vêm ligados em toda conta nova. O plantão quem paga é o próprio lugar. Código e nome iguais aos de servidor/catalogo.js. */
+export const CONVENIOS_DE_TODOS = [['cat-particular', 'Particular'], ['cat-pago-pela-unidade-plantao-ou-fixo', 'Pago pela unidade (plantão ou fixo)']];
+export const PARTICULAR = CONVENIOS_DE_TODOS[0][0];
+export const PAGO_PELA_UNIDADE = CONVENIOS_DE_TODOS[1][0];
 
 export function texto(v, nome, { max = 120, obrigatorio = true } = {}) {
   const t = typeof v === 'string' ? v.trim() : '';
@@ -88,17 +112,50 @@ export const lerLocais = (lista) => {
 const soObjetos = (lista) => lista.every((x) => x && typeof x === 'object' && !Array.isArray(x));
 /** Lista de até 300 itens, ou a recusa com o motivo. */
 export const lerLista = (lista, motivo) => (Array.isArray(lista) && lista.length && lista.length <= 300 && soObjetos(lista) ? lista : recusar(motivo));
+/** Junta o que é do mesmo procedimento. */
+function juntarItens(itens) {
+  const m = new Map();
+  for (const { procedimentoId, qtdPaga, valorPago } of itens) {
+    const i = m.get(procedimentoId);
+    m.set(procedimentoId, { procedimentoId, qtdPaga: qtdPaga + (i?.qtdPaga ?? 0), valorPago: valorPago + (i?.valorPago ?? 0) });
+  }
+  return [...m.values()];
+}
 /** O que veio em cada item do pagamento. Sem detalhe, a lista é vazia. */
-export const lerItens = (itens) => (Array.isArray(itens) ? (soObjetos(itens) ? itens.slice(0, 200) : recusar('Não entendi os itens desse pagamento.')) : []);
+const lerItens = (itens) => juntarItens((Array.isArray(itens) ? (soObjetos(itens) ? itens.slice(0, 200) : recusar('Não entendi os itens desse pagamento.')) : [])
+  .map((i) => ({ procedimentoId: i.procedimentoId, qtdPaga: inteiro(i.qtdPaga, 'quantidade paga', { max: 1e5 }), valorPago: inteiro(i.valorPago, 'valor pago') })));
+/** Criado no aparelho: se a resposta se perder no caminho e a pessoa tentar de novo, o valor não soma duas vezes. */
+const lerPedido = (v, obrigatorio) => (v == null && !obrigatorio ? null : temId(v) ? v : recusar('Pedido sem identificação.'));
+
+export const somaPaga = (p) => p.totalPago ?? p.itens.reduce((s, i) => s + i.valorPago, 0);
+/** Um pagamento que caiu, por item ou só o total. "somar" é mais uma parte de um pagamento que já tinha caído. */
+export function lerPagamento(c) {
+  const recebidoEm = data(c.recebidoEm, 'data do pagamento'), totalPago = inteiro(c.totalPago, 'total recebido', { opcional: true }), somar = c.somar === true;
+  const parte = { recebidoEm, totalPago, motivo: texto(c.motivo, 'motivo', { obrigatorio: false, max: 40 }), itens: totalPago === null ? lerItens(c.itens) : [] };
+  if (somar && !somaPaga(parte)) recusar('Digite quanto caiu.');
+  return { parte, somar, pedido: lerPedido(c.pedido, somar) };
+}
+/** Mais uma parte caiu: vale a data mais recente, e o detalhe por item só continua se as duas partes tiverem. */
+export function juntarPartes(antes, parte) {
+  const porItem = antes.totalPago == null && parte.totalPago == null;
+  return {
+    recebidoEm: parte.recebidoEm > antes.recebidoEm ? parte.recebidoEm : antes.recebidoEm, motivo: parte.motivo || antes.motivo,
+    totalPago: porItem ? null : somaPaga(antes) + somaPaga(parte), itens: porItem ? juntarItens([...antes.itens, ...parte.itens]) : [],
+  };
+}
+
+/**
+ * Cobrar, desistir, voltar a cobrar ou recuperar. Cada repasse leva o seu valor: ao cobrar e ao desistir, é o que a pessoa
+ * viu em aberto naquela hora (sem ele, vale tudo o que faltar); ao recuperar, é o que caiu.
+ */
 export function lerAcao(corpo) {
-  const chaves = lerLista(corpo.chaves, 'Escolha um repasse.');
+  const lista = lerLista(corpo.chaves, 'Escolha um repasse.');
   const quando = data(corpo.quando, 'data');
   const acao = umDe(corpo.acao, ACOES, 'ação');
-  const valor = acao === 'recuperar' ? inteiro(corpo.valor, 'valor recuperado', { min: 1 }) : null;
-  if (acao === 'recuperar' && chaves.length > 1) recusar('Registre a recuperação de um repasse por vez.');
-  // Criado no aparelho: se a resposta se perder no caminho e a pessoa tentar de novo, o valor não soma duas vezes.
-  const pedido = corpo.pedido == null ? null : temId(corpo.pedido) ? corpo.pedido : recusar('Pedido sem identificação.');
-  return { chaves, quando, acao, valor, pedido };
+  if (acao === 'recuperar' && lista.length > 1 && lista.some((c) => c.valor == null)) recusar('Registre a recuperação de um repasse por vez.');
+  const comValor = lista.map((c) => ({ ...c, valor: acao === 'recuperar' ? inteiro(c.valor ?? corpo.valor, 'valor recuperado', { min: 1 }) : acao === 'reabrir' ? null : inteiro(c.valor, 'valor em aberto', { max: Number.MAX_SAFE_INTEGER, opcional: true }) }));
+  const chaves = [...new Map(comValor.map((c) => [[c.unidadeId, c.localId, c.convenioId, c.competencia].join('|'), c])).values()]; // repetido na lista vale uma vez
+  return { chaves, quando, acao, pedido: lerPedido(corpo.pedido) };
 }
 const temId = (id) => typeof id === 'string' && /^[0-9a-f-]{36}$/.test(id);
 export const idDeLancamento = (id) => (temId(id) ? id : recusar('Lançamento sem identificação.'));

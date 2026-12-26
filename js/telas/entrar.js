@@ -1,20 +1,50 @@
-import { useState } from '../../vendor/hooks.js';
+import { useEffect, useState } from '../../vendor/hooks.js';
 import { Botao, Campo, ErroForm, html, Segmentos, trocarRota, usarFormulario, usarRota } from '../ui.js';
 import { Frasco } from '../desenhos.js';
 import { contar, hojeISO, real } from '../dominio.js';
-import { avisar, entrar, memoria, usarLoja, usarSobre } from '../loja.js';
+import { api, avisar, entrar, memoria, usarLoja, usarSobre } from '../loja.js';
+import { plano } from '../planos.js';
 
-/** O link de um colega traz o código no endereço. Fica guardado até a conta ser criada, mesmo que a pessoa olhe o exemplo antes. */
+const limpar = (codigo) => codigo.replace(/[^A-Z0-9]/gi, '').toUpperCase();
+/**
+ * O que o link trouxe: o código de um colega e o plano escolhido no site. Os dois ficam guardados até a hora de usar, mesmo que a
+ * pessoa olhe o exemplo antes.
+ */
 function usarConvite() {
   const { busca } = usarRota();
-  const [codigo] = useState(() => {
-    const novo = /^[A-Z0-9]{4,12}$/i.test(busca.indicacao ?? '') ? busca.indicacao : '';
+  const [codigo, setCodigo] = useState(() => {
+    if (plano(busca.plano)) memoria.guardar('mc.plano', busca.plano);
+    const novo = /^[A-Z0-9]{4,12}$/i.test(busca.indicacao ?? '') ? limpar(busca.indicacao) : '';
     if (novo) memoria.guardar('mc.convite', novo);
     return novo || memoria.ler('mc.convite', '');
   });
-  return { codigo, criar: async (f) => { await entrar('contas', codigo ? { ...f, indicacao: codigo } : f); memoria.guardar('mc.convite', null); } };
+  const [vale, setVale] = useState(null); // null: esperando a resposta. 'depois': ela não veio
+  useEffect(() => {
+    if (!codigo) return undefined;
+    let este = true;
+    setVale(null);
+    api('GET', `convite/${codigo}`).then((r) => { if (este) { setVale(r.vale); memoria.guardar('mc.convite', r.vale ? codigo : null); } }, () => { if (este) setVale('depois'); });
+    return () => { este = false; };
+  }, [codigo]);
+  return { codigo, vale, trocar: setCodigo, criar: async (f) => {
+    trocarRota('inicio'); // a conta nova começa pelos primeiros passos; o plano do site espera em Assinatura
+    await entrar('contas', codigo && vale !== false ? { ...f, indicacao: codigo } : f);
+    memoria.guardar('mc.convite', null);
+  } };
 }
-const Convite = ({ codigo }) => codigo && html`<p class="aviso-fixo">Você veio pelo link de um colega. Se assinar, vocês dois ganham 1 mês grátis.</p>`;
+/** Diz o que o código do colega vale antes de a conta existir, e deixa corrigir uma letra trocada. */
+function Convite({ convite: { codigo, vale, trocar } }) {
+  const [escrito, setEscrito] = useState(codigo), [errou, setErrou] = useState(false);
+  useEffect(() => { if (vale === false) setErrou(true); }, [vale]);
+  if (!codigo) return null;
+  const mudar = (e) => { const novo = limpar(e.target.value).slice(0, 6); setEscrito(novo); if (novo.length === 6) trocar(novo); };
+  const recado = vale === null ? 'Conferindo o código do seu colega.'
+    : vale === false ? `Não achei o código ${codigo}. Confira com o seu colega. Sem ele, a conta é criada do mesmo jeito, mas sem o mês grátis.`
+    : vale === 'depois' ? `Ainda não consegui conferir o código ${codigo}. Ele vai junto com a sua conta.`
+    : 'Você veio pelo link de um colega. Se assinar, vocês dois ganham 1 mês grátis.';
+  return html`<p class="aviso-fixo" role="status">${recado}</p>
+    ${errou && vale !== true && html`<${Campo} rotulo="Código do colega" ajuda="São 6 letras e números."><input value=${escrito} onInput=${mudar} autocomplete="off" autocapitalize="characters" spellcheck=${false} /><//>`}`;
+}
 const verExemplo = () => { trocarRota('inicio'); return entrar('demo', { hoje: hojeISO() }); };
 
 export function Entrar() {
@@ -31,15 +61,15 @@ export function Entrar() {
     <section class="entrada-form folha">
       <${Segmentos} rotulo="Entrar ou criar conta" valor=${modo} aoMudar=${(m) => { setModo(m); setErro(''); }} opcoes=${[['criar', 'Criar conta'], ['entrar', 'Já tenho conta']]} />
       ${sessaoVencida && html`<p class="aviso-fixo" role="status">Sua sessão venceu. Entre de novo; o que você anotou está guardado.</p>`}
-      ${modo === 'criar' && html`<${Convite} codigo=${convite.codigo} />`}
+      ${modo === 'criar' && html`<${Convite} convite=${convite} />`}
       <form onSubmit=${enviar((f) => (modo === 'criar' ? convite.criar(f) : entrar('sessao', f)))}>
         ${modo === 'criar' && html`<${Campo} rotulo="Como quer ser chamado(a)"><input required maxlength="120" autocomplete="name" placeholder="Dra. Ana Souza" ...${campo('nome')} /><//>
           <${Campo} rotulo="Especialidade (opcional)"><input maxlength="120" ...${campo('especialidade')} /><//>`}
-        <${Campo} rotulo="E-mail"><input required type="email" autocomplete="email" inputmode="email" ...${campo('email')} /><//>
+        <${Campo} rotulo="E-mail" ajuda=${modo === 'criar' ? 'É com ele que você entra. Confira se está certo.' : ''}><input required type="email" autocomplete="email" inputmode="email" ...${campo('email')} /><//>
         <${Campo} rotulo="Senha" ajuda=${modo === 'criar' ? 'Pelo menos 8 caracteres.' : ''}><input required type="password" minlength=${modo === 'criar' ? 8 : undefined} autocomplete=${modo === 'criar' ? 'new-password' : 'current-password'} ...${campo('senha')} /><//>
         <${ErroForm}>${erro}<//>
         <${Botao} tipo="submit" ocupado=${ocupado} class="largo">${modo === 'criar' ? 'Criar minha conta' : 'Entrar'}<//>
-        ${modo === 'criar' && sobre.privacidade && html`<p class="miudo">Ao criar a conta, você concorda com a <a href="/privacidade" target="_blank">política de privacidade</a>.</p>`}
+        ${modo === 'criar' && sobre.privacidade && html`<p class="miudo">Ao criar a conta, você concorda com ${sobre.site && html`os <a href=${`${sobre.site}/termos`} target="_blank" rel="noopener">termos de uso</a> e com `}a <a href="/privacidade" target="_blank">política de privacidade</a>.</p>`}
         ${modo === 'entrar' && (esqueceu ? html`<p class="miudo" role="status">${sobre.suporte ? html`Escreva para <strong>${sobre.suporte}</strong> do mesmo e-mail da sua conta. Você recebe um link para escolher outra senha.` : 'Fale com quem te passou o acesso ao MinhaConta e peça um link de nova senha.'}</p>`
           : html`<button type="button" class="ligacao" onClick=${() => setEsqueceu(true)}>Esqueci minha senha</button>`)}
       </form>
@@ -68,7 +98,7 @@ export function ComecarTeste() {
     <${Fala} />
     <section class="entrada-form folha">
       <h2>Experimente o app</h2>
-      <${Convite} codigo=${convite.codigo} />
+      <${Convite} convite=${convite} />
       <p class="miudo">Esta é uma versão de teste. O que você anotar fica só neste navegador, e ninguém mais vê.</p>
       <${ErroForm}>${exemplo.erro}<//>
       <${Botao} class="largo" ocupado=${exemplo.ocupado} onClick=${exemplo.enviar(verExemplo)}>Ver com dados de exemplo<//>
